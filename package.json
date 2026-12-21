@@ -1,0 +1,30 @@
+{
+  "name": "sunline",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An open-world California driving school with local and network multiplayer.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/notices.js",
+    "start": "npm run build && npm run serve",
+    "serve": "node scripts/start.js",
+    "test": "node --test tests/*.test.js",
+    "package": "npm run pages && node scripts/package.js",
+    "pages": "npm run build && node scripts/pages.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/racing-sans-one": "5.3.1",
+    "three": "0.187.0",
+    "ws": "8.22.2"
+  },
+  "devDependencies": {
+    "vite": "8.4.2",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}
