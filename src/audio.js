@@ -70,6 +70,9 @@ export class Sound {
     osc.start(t);
     osc.stop(t + duration + 0.02);
   }
+  chime() {
+    [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.22, 0.11, i * 0.09));
+  }
   hush() {
     if (this.motor) {
       this.motor.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);

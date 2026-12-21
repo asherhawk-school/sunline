@@ -263,6 +263,22 @@ export class Cars {
       [0.862, 0.613, -2.164, 0.093, 0.061, 0.164, '#ffc323'],
       [1.146, 1.05, -0.634, 0.128, 0.037, 0.036, '#ffc11d'],
     ]);
+    // A pool of light ahead of each car at night.
+    this.beam = new T.Mesh(
+      new T.PlaneGeometry(1, 1),
+      new T.MeshBasicMaterial({
+        map: env.glow,
+        color: '#fff1cf',
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      })
+    );
+    this.beam.rotation.x = -Math.PI / 2;
+    this.beam.scale.set(4.6, 11, 1);
+    this.beam.position.set(0, 0.075, -8.4);
+    this.beam.renderOrder = 2;
     this.reverse = lamps([
       [-0.52, 0.721, 2.18, 0.221, 0.025, 0.02, '#e8f8ff'],
       [0.52, 0.721, 2.18, 0.221, 0.025, 0.02, '#e8f8ff'],
@@ -282,7 +298,9 @@ export class Cars {
       body = this.cache.get(key).clone();
     const shadow = this.contact.clone(),
       tires = [];
-    car.add(shadow, body);
+    const beam = this.beam.clone();
+    beam.visible = false;
+    car.add(shadow, body, beam);
     for (const x of [-0.917, 0.917])
       for (const z of [-1.382, 1.382]) {
         const tire = this.tire.clone();
@@ -297,22 +315,44 @@ export class Cars {
       head = this.lights.clone();
     le.scale.x = -1;
     body.add(br, le, ri, rev, head);
-    car.userData = { body, tires, br, le, ri, rev, head, color };
+    car.userData = { body, tires, br, le, ri, rev, head, color, beam };
     this.env.scene.add(car);
     return car;
   }
-  update(car, p, time, dt) {
-    const { tires, body, br, le, ri, rev, head } = car.userData;
-    const x = p.x,
-      z = p.z,
-      h = p.h,
-      y = ground(x, z),
+  // A see-through copy of a car for replaying a best run.
+  ghost(color) {
+    const car = this.create(color);
+    const look = new T.MeshLambertMaterial({
+      color: '#bdf2ff',
+      emissive: '#2a6f8f',
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+    car.traverse((o) => {
+      if (o.isMesh) {
+        o.material = look;
+        o.castShadow = false;
+        o.renderOrder = 3;
+      }
+    });
+    car.children[0].visible = false;
+    for (const k of ['br', 'le', 'ri', 'rev']) car.userData[k].visible = false;
+    return car;
+  }
+  place(car, x, z, h) {
+    const y = ground(x, z),
       s = Math.sin(h),
       c = Math.cos(h);
     car.position.set(x, y + 0.003, z);
     const rise = (ground(x + s * 1.32, z - c * 1.32) - ground(x - s * 1.32, z + c * 1.32)) / 2.64;
     const bank = (ground(x + c * 1.32, z + s * 1.32) - ground(x - c * 1.32, z - s * 1.32)) / 2.64;
     car.rotation.set(Math.atan(rise), -h, Math.atan(bank), 'YXZ');
+  }
+  update(car, p, time, dt) {
+    const { tires, body, br, le, ri, rev, head, beam } = car.userData;
+    this.place(car, p.x, p.z, p.h);
+    beam.visible = this.env.timeOfDay === 'night' && !!p.headlights && !p.waiting;
     for (const t of tires) {
       t.rotation.order = 'YXZ';
       t.rotation.x -= (dt * p.v * (p.gear < 0 ? -1 : 1)) / 0.36;

@@ -2,10 +2,16 @@ import './style.css';
 import './responsive.css';
 import { WorldView } from './scene/renderer.js';
 import { Simulation, STEP } from '../shared/simulation.js';
-import { PRESETS, safeName } from '../shared/world.js';
-import { Hud, toolbar } from './hud.js';
-import { icon, logo } from './icons.js';
-import { Menu } from './menu.js';
+import { PRESETS, COURSES, safeName } from '../shared/world.js';
+import { Hud, toolbar, binds, starsFor, clock } from './hud.js';
+import { icon, logo, escapeHTML } from './icons.js';
+import { Menu, tabs } from './menu.js';
+import { Pads, padBinds, driveButtons, BUTTON, moveFocus } from './gamepad.js';
+import { Progress, lessonRecords } from './progress.js';
+import { newErrand, errandStep, stopName } from './errands.js';
+import { Voice } from './voice.js';
+import { Ghosts, Recorder, ghostAt } from './ghost.js';
+import { ACTIONS, keyLabel, loadKeys, rebind, bindsFor } from './keys.js';
 import { Sound } from './audio.js';
 import { RoomClient } from './network.js';
 
@@ -16,41 +22,39 @@ function preferences() {
     limiter: true,
     rain: false,
     low: false,
+    timeOfDay: 'day',
+    voice: false,
+    ghost: true,
     color: 0,
     touch: matchMedia('(pointer:coarse)').matches,
     name: 'Driver',
     best: [],
+    stars: [],
+    order: COURSES.map((c) => c.name),
   };
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey));
     if (raw && typeof raw === 'object') {
-      for (const k of ['assist', 'limiter', 'low', 'touch', 'rain'])
+      for (const k of ['assist', 'limiter', 'low', 'touch', 'rain', 'voice', 'ghost'])
         if (typeof raw[k] === 'boolean') base[k] = raw[k];
+      // An earlier version stored golden hour as a plain switch.
+      if (TIMES.includes(raw.timeOfDay)) base.timeOfDay = raw.timeOfDay;
+      else if (raw.dusk === true) base.timeOfDay = 'dusk';
       if (PRESETS[raw.color] && Number.isInteger(raw.color)) base.color = raw.color;
       base.name = safeName(raw.name);
-      if (Array.isArray(raw.best))
-        base.best = raw.best
-          .slice(0, 4)
-          .map((n) => (Number.isInteger(n) && n > 0 && n <= 100 ? n : null));
+      Object.assign(base, lessonRecords(raw));
+      if (raw.keys && typeof raw.keys === 'object') base.keys = loadKeys(raw.keys);
     }
   } catch {}
   return base;
 }
-const angleCodes = [
-  { left: 'KeyZ', right: 'KeyX', rear: 'KeyF' },
-  { left: 'KeyN', right: 'KeyM', rear: 'KeyJ' },
-];
-const actionCodes = {
+export const TIMES = ['day', 'dusk', 'night'];
+// Keys with fixed jobs: menus and driver 2. Driver 1's keys come from the
+// player's bindings (see keys.js) and are merged in by buildKeys().
+const fixedActions = {
   Digit1: ['map', 0],
   Digit2: ['map', 1],
-  KeyT: ['headlights', 0],
   KeyU: ['headlights', 1],
-  KeyB: ['belt', 0],
-  KeyQ: ['left', 0],
-  KeyE: ['right', 0],
-  KeyC: ['camera', 0],
-  KeyR: ['gear', 0],
-  KeyP: ['park', 0],
   Backspace: ['recover', 0],
   KeyM: ['map', 0],
   KeyG: ['courses', 0],
@@ -62,23 +66,18 @@ const actionCodes = {
   KeyK: ['camera', 1],
   Slash: ['gear', 1],
   KeyL: ['park', 1],
+  KeyO: ['photo', 0],
 };
-const movement = new Set([
-  'KeyW',
-  'KeyS',
-  'KeyA',
-  'KeyD',
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowRight',
-  'ArrowLeft',
-  'Space',
-  'KeyF',
-  'KeyZ',
-  'KeyX',
-  'KeyN',
-  'KeyJ',
-]);
+const driverOneActions = [
+  ['belt', 'belt'],
+  ['sigLeft', 'left'],
+  ['sigRight', 'right'],
+  ['camera', 'camera'],
+  ['gear', 'gear'],
+  ['park', 'park'],
+  ['lights', 'headlights'],
+];
+const driverTwoLook = { left: 'KeyN', right: 'KeyM', rear: 'KeyJ' };
 const stateOf = (sim) => ({
   time: sim.time,
   players: [...sim.players.values()],
@@ -97,6 +96,17 @@ class Sunline {
     this.keys = new Set();
     this.touches = new Map();
     this.sound = new Sound();
+    this.pads = new Pads();
+    this.ghosts = new Ghosts();
+    this.keymap = loadKeys(this.saved.keys);
+    this.buildKeys();
+    this.voice = new Voice();
+    this.voice.set(this.saved.voice);
+    this.progress = new Progress();
+    this.progress.onUnlock((badge) => this.notice({ ...badge, label: 'Badge earned' }));
+    this.unlocks = [];
+    this.padInput = [null, null];
+    this.padOwner = [null, null];
     this.menu = new Menu(this);
     this.room = null;
     this.pending = null;
@@ -122,6 +132,7 @@ class Sunline {
   }
   setQuality() {
     this.scene.quality = this.saved.low ? 'low' : 'high';
+    this.scene.timeOfDay = this.saved.timeOfDay;
     this.scene.size();
   }
   startLocal(split) {
@@ -154,6 +165,10 @@ class Sunline {
       look: 0,
       hud: new Hud(this.root, i, this.split),
     }));
+    this.views[0].hud.useBinds(this.binds0);
+    // Directions are read aloud for one driver only.
+    if (!this.split) this.views[0].hud.voice = this.voice;
+    this.photo = false;
     this.updateButtons();
   }
   updateButtons() {
@@ -184,6 +199,10 @@ class Sunline {
   }
   pause(yes) {
     this.paused = yes;
+    if (yes) {
+      this.setPhoto(false);
+      this.voice.stop();
+    }
     this.resetKeys();
     this.sound.hush();
     this.previous = performance.now();
@@ -216,25 +235,165 @@ class Sunline {
       check = (code) => k.has(code);
     const touch = (action) => !i && [...this.touches.values()].includes(action);
     const arrows = i || !this.split;
+    const pad = this.padInput[i],
+      km = this.keymap;
+    // Keys and touch buttons are full travel. A controller adds analog travel.
+    const pedal = (digital, analog) => Math.max(digital ? 1 : 0, analog || 0);
     return {
-      gas: !!((arrows && check('ArrowUp')) || (!i && check('KeyW')) || touch('gas')),
-      brake: !!(
-        (arrows && check('ArrowDown')) ||
-        (!i && (check('KeyS') || check('Space'))) ||
-        touch('brake')
+      gas: pedal((arrows && check('ArrowUp')) || (!i && check(km.gas)) || touch('gas'), pad?.gas),
+      brake: pedal(
+        (arrows && check('ArrowDown')) || (!i && (check(km.brake) || check('Space'))) || touch('brake'),
+        pad?.brake
       ),
-      left: !!((arrows && check('ArrowLeft')) || (!i && check('KeyA')) || touch('left')),
-      right: !!((arrows && check('ArrowRight')) || (!i && check('KeyD')) || touch('right')),
-      lookLeft: check(angleCodes[i].left) || touch('lookLeft'),
-      lookRight: check(angleCodes[i].right) || touch('lookRight'),
+      left: pedal((arrows && check('ArrowLeft')) || (!i && check(km.left)) || touch('left'), pad?.left),
+      right: pedal((arrows && check('ArrowRight')) || (!i && check(km.right)) || touch('right'), pad?.right),
+      lookLeft: check(this.angleCodes[i].left) || touch('lookLeft') || !!pad?.lookLeft,
+      lookRight: check(this.angleCodes[i].right) || touch('lookRight') || !!pad?.lookRight,
     };
+  }
+  setInputMode(i, pad) {
+    const v = this.views[i];
+    if (!v || v.pad === pad) return;
+    v.pad = pad;
+    v.hud.useBinds(pad ? padBinds : this.bindsOf(i));
+  }
+  bindsOf(i) {
+    return i ? binds[1] : this.binds0;
+  }
+  // Rebuild key lookups from driver 1's bindings.
+  buildKeys() {
+    const km = this.keymap;
+    this.actionCodes = { ...fixedActions };
+    for (const [id, cmd] of driverOneActions) this.actionCodes[km[id]] = [cmd, 0];
+    this.movement = new Set([
+      km.gas,
+      km.brake,
+      km.left,
+      km.right,
+      km.lookLeft,
+      km.lookRight,
+      km.lookBack,
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowRight',
+      'ArrowLeft',
+      'Space',
+      driverTwoLook.left,
+      driverTwoLook.rear,
+    ]);
+    this.angleCodes = [{ left: km.lookLeft, right: km.lookRight, rear: km.lookBack }, driverTwoLook];
+    this.binds0 = bindsFor(km);
+    for (const [i, v] of (this.views || []).entries()) if (!v.pad) v.hud.useBinds(this.bindsOf(i));
+  }
+  // Called with the next key pressed while a Settings key button is listening.
+  assignKey(code) {
+    const id = this.menu.rebinding,
+      result = rebind(this.keymap, id, code);
+    // A refused key keeps the button listening so the player can try another.
+    if (result.error) this.menu.keyNote = result.error;
+    else {
+      this.menu.rebinding = null;
+      this.keymap = result.keys;
+      this.saved.keys = result.keys;
+      this.save();
+      this.buildKeys();
+      const name = (a) => ACTIONS.find(([x]) => x === a)[1];
+      this.menu.keyNote = result.swapped
+        ? name(result.swapped) + ' moved to ' + keyLabel(result.keys[result.swapped]) + '.'
+        : name(id) + ' set to ' + keyLabel(code) + '.';
+    }
+    this.menu.render(true);
+  }
+  pollPads(now) {
+    const pads = this.pads.poll(now);
+    this.padInput = [null, null];
+    for (const [n, pad] of pads.entries()) {
+      const i = this.split ? Math.min(n, 1) : 0,
+        prior = this.padInput[i];
+      this.padInput[i] = prior
+        ? Object.fromEntries(
+            Object.entries(pad.state).map(([k, v]) => [
+              k,
+              typeof v === 'number' ? Math.max(v, prior[k]) : v || prior[k],
+            ])
+          )
+        : pad.state;
+      if (pad.active) {
+        this.padOwner[i] = pad.index;
+        this.setInputMode(i, true);
+      }
+      if (pad.pressed.length || pad.move) this.padButtons(i, pad);
+    }
+  }
+  padButtons(i, pad) {
+    const menu = this.menu,
+      pressed = (b) => pad.pressed.includes(b);
+    if (menu.tab) {
+      if (pressed(BUTTON.B) || pressed(BUTTON.MENU)) return menu.close();
+      if (menu.busy) return;
+      if (pressed(BUTTON.LB) || pressed(BUTTON.RB)) {
+        const order = tabs.map(([t]) => t),
+          at = order.indexOf(menu.tab);
+        const next = order[(at + (pressed(BUTTON.RB) ? 1 : order.length - 1)) % order.length];
+        return menu.open(next, menu.player);
+      }
+      if (pressed(BUTTON.VIEW)) return menu.tab === 'map' ? menu.close() : menu.open('map', i);
+      if (pressed(BUTTON.A)) return this.padPress(menu.el);
+      if (pad.move) this.padMove(menu.el, pad.move);
+      return;
+    }
+    const p = this.person(i);
+    if (!p) return;
+    if (pressed(BUTTON.MENU)) return this.command('pause', i);
+    if (this.photo && pressed(BUTTON.A)) return this.snap();
+    const card = (p.retry || p.completed) && this.views[i]?.hud.result;
+    if (card) {
+      if (pressed(BUTTON.A)) {
+        if (card.contains(document.activeElement)) this.padPress(card);
+        else this.knob(i, 'belt');
+      } else if (pad.move) this.padMove(card, pad.move);
+      return;
+    }
+    for (const b of pad.pressed) {
+      const cmd = driveButtons[b];
+      if (!cmd) continue;
+      this.command(cmd, i);
+      if (this.menu.tab) return;
+    }
+  }
+  padFocus(el) {
+    if (!el) return;
+    document.body.classList.add('padnav');
+    // A class as well as focus, so the ring shows even without window focus.
+    for (const old of document.querySelectorAll('.padfocus')) old.classList.remove('padfocus');
+    el.classList.add('padfocus');
+    el.focus({ preventScroll: true });
+    el.scrollIntoView?.({ block: 'nearest' });
+  }
+  padMove(scope, dir) {
+    this.padFocus(moveFocus(scope, dir));
+  }
+  padPress(scope) {
+    const el = document.activeElement;
+    if (!el || el === scope || !scope.contains(el)) return this.padMove(scope, [0, 1]);
+    const mark = el.dataset.do + '|' + (el.dataset.value ?? '');
+    el.click();
+    // Menus redraw after most choices. Keep the cursor on the same control.
+    const again = [...scope.querySelectorAll('[data-do]')].find(
+      (x) => !x.disabled && x.dataset.do + '|' + (x.dataset.value ?? '') === mark
+    );
+    if (again) this.padFocus(again);
   }
   knob(i, code) {
     const p = this.person(i);
     if (!p) return;
     if (p.retry || p.completed) {
-      if (code === 'belt' || code === 'retry' || code === 'finish')
-        this.send(p.completed ? 'cancel' : 'retry', i);
+      if (code === 'belt' || code === 'retry' || code === 'finish') {
+        // After a solo lesson, the primary action moves on to the next one.
+        const next = p.completed && code !== 'finish' && !this.split && COURSES[p.course + 1];
+        if (next) this.command('course', i, next.id);
+        else this.send(p.completed ? 'cancel' : 'retry', i);
+      }
       return;
     }
     if (code === 'camera') {
@@ -324,6 +483,19 @@ class Sunline {
       menu.close();
       return;
     }
+    if (cmd === 'errand' || cmd === 'errandEnd') {
+      const who = menu.tab ? menu.player : i;
+      if (cmd === 'errand') this.startErrand(who);
+      else this.endErrand(who);
+      menu.close();
+      return;
+    }
+    if (cmd === 'rules') {
+      menu.open('guide', i);
+      menu.sub = 'rules';
+      menu.render();
+      return;
+    }
     if (menu.special(cmd, value)) return;
     if (cmd === 'audio') {
       this.sound.toggle(!this.sound.enabled);
@@ -368,8 +540,38 @@ class Sunline {
       }
       return;
     }
-    if (['assist', 'limiter', 'quality', 'touch', 'paint'].includes(cmd)) {
-      if (cmd === 'quality') {
+    if (cmd === 'photo') return this.setPhoto(!this.photo);
+    if (cmd === 'rebind') {
+      menu.rebinding = menu.rebinding === value ? null : value;
+      menu.keyNote = menu.rebinding ? 'Press a key, or Esc to cancel.' : '';
+      menu.render(true);
+      return;
+    }
+    if (cmd === 'keysReset') {
+      this.keymap = loadKeys(null);
+      delete this.saved.keys;
+      this.save();
+      this.buildKeys();
+      menu.rebinding = null;
+      menu.keyNote = 'Keys reset to the defaults.';
+      menu.render(true);
+      return;
+    }
+    if (cmd === 'photoOpen') {
+      menu.close();
+      return this.setPhoto(true);
+    }
+    if (['assist', 'limiter', 'quality', 'touch', 'paint', 'timeOfDay', 'voice', 'ghost'].includes(cmd)) {
+      if (cmd === 'ghost') {
+        this.saved.ghost = !this.saved.ghost;
+      } else if (cmd === 'timeOfDay') {
+        if (TIMES.includes(value)) this.saved.timeOfDay = value;
+        this.setQuality();
+      } else if (cmd === 'voice') {
+        this.saved.voice = !this.saved.voice;
+        this.voice.set(this.saved.voice);
+        if (this.saved.voice) this.voice.say('Spoken directions on.');
+      } else if (cmd === 'quality') {
         this.saved.low = !this.saved.low;
         this.setQuality();
       } else if (cmd === 'touch') {
@@ -402,6 +604,16 @@ class Sunline {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.menu.rebinding) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (k === 'Escape') {
+        this.menu.rebinding = null;
+        this.menu.keyNote = '';
+        this.menu.render(true);
+      } else this.assignKey(k);
+      return;
+    }
     if (k === 'Escape') {
       e.preventDefault();
       if (!e.repeat) this.menu.tab ? this.menu.close() : this.menu.open('pause');
@@ -413,7 +625,7 @@ class Sunline {
         !e.repeat &&
         (['KeyM', 'KeyG', 'KeyH'].includes(k) || (this.split && ['Digit1', 'Digit2'].includes(k)))
       ) {
-        const [tab, index] = actionCodes[k];
+        const [tab, index] = this.actionCodes[k];
         if (this.menu.tab === tab && this.menu.player === index) this.menu.close();
         else this.menu.open(tab, index);
       }
@@ -437,18 +649,26 @@ class Sunline {
       e.target.matches(':focus-visible')
     )
       return;
-    if (!movement.has(k) && !actionCodes[k]) return;
+    if (!this.movement.has(k) && !this.actionCodes[k]) return;
     e.preventDefault();
     this.keys.add(k);
+    const second =
+      this.split &&
+      (k.startsWith('Arrow') || Object.values(driverTwoLook).includes(k) || this.actionCodes[k]?.[1] === 1);
+    this.setInputMode(second ? 1 : 0, false);
     if (e.repeat) return;
     if (k === 'KeyM' && this.split) return;
+    if (this.photo && (k === 'Enter' || k === 'Space')) {
+      this.snap();
+      return;
+    }
     if (k === 'Enter' && !this.split) {
       this.knob(0, 'belt');
       return;
     }
-    if (movement.has(k)) {
+    if (this.movement.has(k)) {
       const i = this.split && k.startsWith('Arrow') ? 1 : 0;
-      if (!this.person(i)?.belt && (k === 'KeyW' || k === 'ArrowUp')) {
+      if (!this.person(i)?.belt && (k === this.keymap.gas || k === 'ArrowUp')) {
         const belt = this.views[i].hud.belt;
         belt.animate?.(
           [
@@ -462,7 +682,7 @@ class Sunline {
       }
       return;
     }
-    const [cmd, i] = actionCodes[k];
+    const [cmd, i] = this.actionCodes[k];
     if (i && !this.split) return;
     this.command(cmd, i);
   }
@@ -482,6 +702,7 @@ class Sunline {
     });
     document.addEventListener('visibilitychange', () => {
       this.resetKeys();
+      if (document.hidden) this.progress.flush();
       if (document.hidden && this.views.some((v) => v.p.belt) && !this.paused && !this.menu.tab)
         this.menu.open('pause');
       this.previous = performance.now();
@@ -511,14 +732,199 @@ class Sunline {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
       this.root.addEventListener(type, off);
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    for (const type of ['keydown', 'pointerdown'])
+      window.addEventListener(type, () => document.body.classList.remove('padnav'), true);
+    window.addEventListener('gamepadconnected', () => {
+      const p = this.person();
+      this.setInputMode(0, true);
+      if (this.sim && p && !p.message)
+        this.sim.notify(p, 'Controller connected', 'RT gas · LT brake · LB / RB signals · ☰ menu', 'good', 4);
+    });
+    window.addEventListener('gamepaddisconnected', (e) => {
+      this.pads.forget(e.gamepad.index);
+      const lost = this.padOwner.indexOf(e.gamepad.index);
+      if (lost < 0) return;
+      this.padOwner[lost] = null;
+      this.setInputMode(lost, false);
+      // Stop the car safely rather than leave it rolling without a driver.
+      if (!this.menu.tab && this.views.some((v) => v.p?.belt)) this.menu.open('pause');
+    });
+    window.addEventListener('pagehide', () => this.progress.flush());
     window.addEventListener('pagehide', () => {
       this.room?.leave();
       this.sound.hush();
     });
   }
+  // Show badges and errand results one at a time above the HUD and menus.
+  notice(item) {
+    if (item) this.unlocks.push(item);
+    if (this.unlockTimer || !this.unlocks.length) return;
+    const next = this.unlocks.shift();
+    if (!this.unlockEl) {
+      this.unlockEl = document.createElement('div');
+      this.unlockEl.className = 'unlock';
+      this.unlockEl.setAttribute('role', 'status');
+      document.body.append(this.unlockEl);
+    }
+    this.unlockEl.innerHTML =
+      '<span class="unlock-icon">' +
+      icon(next.icon, 22) +
+      '</span><div><small>' +
+      escapeHTML(next.label) +
+      '</small><b>' +
+      escapeHTML(next.name) +
+      '</b><span>' +
+      escapeHTML(next.desc) +
+      '</span></div>';
+    this.unlockEl.classList.remove('show');
+    void this.unlockEl.offsetWidth;
+    this.unlockEl.classList.add('show');
+    this.unlockEl.classList.toggle('sad', !!next.sad);
+    if (!next.sad) this.sound.chime();
+    const owner = this.views.findIndex((v) => v.pad);
+    if (owner >= 0) this.pads.rumble(this.padOwner[owner], 0.15, 0.45, 220);
+    this.unlockTimer = setTimeout(() => {
+      this.unlockEl.classList.remove('show');
+      this.unlockTimer = setTimeout(() => {
+        this.unlockTimer = null;
+        this.notice();
+      }, 450);
+    }, 4200);
+  }
+  // Replay the saved best run of the first driver's current lesson.
+  placeGhost() {
+    const v = this.views[0],
+      p = v?.p;
+    const g = this.saved.ghost && p && p.course >= 0 && !p.completed && this.ghosts.get(p.course);
+    const at = g && ghostAt(g.frames, this.state.time - p.startedAt, v.ghostHint);
+    if (at) v.ghostHint = at.index;
+    this.scene.ghost = at ? { x: at.x, z: at.z, h: at.h, color: g.color } : null;
+    this.state.ghost = at ? { x: at.x, z: at.z, label: 'Best run · ' + g.score } : null;
+  }
+  setPhoto(on) {
+    if (this.photo === on) return;
+    this.photo = on;
+    this.root.classList.toggle('photo', on);
+    if (on) {
+      const pad = this.views.some((v) => v.pad);
+      this.notice({
+        icon: 'camera',
+        label: 'Photo mode',
+        name: 'Interface hidden',
+        desc: pad ? 'A saves a picture · L3 shows the interface' : 'Enter saves a picture · O shows the interface',
+      });
+    }
+  }
+  snap() {
+    this.snapPending = true;
+    this.redraw = true;
+  }
+  // The WebGL buffer is only readable in the frame it was drawn, so this runs
+  // right after rendering.
+  savePhoto() {
+    this.snapPending = false;
+    const canvas = this.scene.canvas;
+    try {
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = 'sunline-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+      document.body.append(a);
+      a.click();
+      a.remove();
+    } catch {}
+    document.body.classList.remove('shutter');
+    void document.body.offsetWidth;
+    document.body.classList.add('shutter');
+    this.sound.tone(1600, 0.04, 0.12);
+    this.sound.tone(900, 0.06, 0.1, 0.05);
+  }
+  startErrand(i) {
+    const p = this.person(i),
+      v = this.views[i];
+    if (!p || !v || p.retry || p.completed) return;
+    v.errand = newErrand(p, this.state.time);
+    this.notice({
+      icon: 'flag',
+      label: 'Errand run',
+      name: 'First stop · ' + stopName(v.errand),
+      desc: 'Follow the map to ' + v.errand.stops.length + ' landmarks. The clock is running.',
+    });
+  }
+  endErrand(i) {
+    const v = this.views[i];
+    if (!v?.errand) return;
+    v.errand = null;
+    this.send('cancel', i);
+  }
+  runErrand(i, v, p) {
+    const ev = v.errand && errandStep(v.errand, p, this.state.time);
+    if (!ev) return;
+    if (ev.type === 'route') this.send('destination', i, ev.pin);
+    else if (ev.type === 'arrived') {
+      this.sound.tone(784, 0.16, 0.12);
+      this.sound.tone(1046, 0.2, 0.1, 0.09);
+    } else if (ev.type === 'abort') {
+      v.errand = null;
+      this.notice({ icon: 'alert', label: 'Errand run ended', name: ev.reason, desc: 'Start another from the map.', sad: true });
+    } else if (ev.type === 'done') {
+      const count = v.errand.stops.length;
+      v.errand = null;
+      const before = this.progress.data.errandBest;
+      const record = !before ? 'First errand run' : ev.seconds < before ? 'New best · was ' + clock(before) : 'Best ' + clock(before);
+      this.notice({
+        icon: 'flag',
+        label: 'Errands complete · ' + record,
+        name: clock(ev.seconds) + ' · ' + count + ' stops',
+        desc:
+          'Last stop: ' +
+          ev.name +
+          '. ' +
+          (ev.corrections ? ev.corrections + ' correction' + (ev.corrections === 1 ? '' : 's') + '.' : 'No corrections.'),
+      });
+      // Record after queuing the result so any new badge appears second.
+      this.progress.errand(ev.seconds);
+    }
+  }
+  // Record personal bests once per finished lesson and give controller feedback.
+  track(i, v, p) {
+    const run = p.completed ? p.course + '@' + p.startedAt : null;
+    if (run && v.finished !== run) {
+      v.finished = run;
+      v.previousBest = this.saved.best[p.course] || 0;
+      if (p.score > v.previousBest) this.saved.best[p.course] = p.score;
+      const stars = starsFor(p);
+      if (stars > (this.saved.stars[p.course] || 0)) this.saved.stars[p.course] = stars;
+      this.save();
+      this.progress.lesson(p, stars, this.saved.stars);
+      const rec = v.recorder;
+      v.ghostSaved =
+        !!rec &&
+        rec.run === p.course + '@' + p.startedAt &&
+        this.ghosts.offer(p.course, {
+          score: p.score,
+          seconds: p.finishedAt - p.startedAt,
+          color: p.color,
+          frames: [...rec.frames, +(p.finishedAt - p.startedAt).toFixed(2), +p.x.toFixed(2), +p.z.toFixed(2), +p.h.toFixed(3)],
+        });
+      if (v.pad) this.pads.rumble(this.padOwner[i], 0.2, 0.55, 260);
+    }
+    if (!this.paused) {
+      this.progress.drive((v.stats ??= {}), p, this.state.players.length > 1);
+      this.runErrand(i, v, p);
+      if (p.course >= 0 && !p.completed && p.startedAt != null)
+        (v.recorder ??= new Recorder()).add(p.course + '@' + p.startedAt, this.state.time - p.startedAt, p);
+    }
+    const seq = p.message?.seq ?? -1;
+    if (seq !== v.lastSeq) {
+      if (v.pad && v.lastSeq !== undefined && (p.message?.type === 'bad' || p.retry))
+        this.pads.rumble(this.padOwner[i]);
+      v.lastSeq = seq;
+    }
+  }
   frame(now) {
     const dt = Math.min(0.12, Math.max(0, (now - this.previous) * 0.001));
     this.previous = now;
+    this.pollPads(now);
     if (this.room) {
       if (!this.paused) this.room.input(this.inputs(0));
       this.state = this.room.draw(now);
@@ -547,22 +953,25 @@ class Sunline {
     }
     for (const [i, v] of this.views.entries()) {
       const p = (v.p = this.person(i)),
-        k = angleCodes[i];
+        k = this.angleCodes[i];
       if (!p) continue;
       const input = this.inputs(i);
       v.look = input.lookLeft
         ? -1.19
         : input.lookRight
           ? 1.19
-          : this.keys.has(k.rear) || (!i && [...this.touches.values()].includes('lookBack'))
+          : this.keys.has(k.rear) ||
+              this.padInput[i]?.lookBack ||
+              (!i && [...this.touches.values()].includes('lookBack'))
             ? Math.PI
             : 0;
-      if (p.completed && p.score > (this.saved.best[p.course] || 0)) {
-        this.saved.best[p.course] = p.score;
-        this.save();
-      }
+      this.track(i, v, p);
+      // A correction or a finished lesson needs the HUD, so leave photo mode.
+      if (this.photo && (p.retry || p.completed)) this.setPhoto(false);
     }
+    this.placeGhost();
     this.scene.render(this.state, this.views, dt);
+    if (this.snapPending) this.savePhoto();
     for (const v of this.views)
       if (v.p) v.hud.update(v.p, this.state, v, this.saved.touch && !this.split);
     this.updateButtons();

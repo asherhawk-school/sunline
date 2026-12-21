@@ -8,6 +8,7 @@ import { schoolBus } from './bus.js';
 import { Cars } from './car.js';
 import { Weather } from './rain.js';
 import { Cabin } from './cabin.js';
+import { buildNight, glowTexture } from './night.js';
 import { ground, BUS_POS, dist, clamp, wrap, rng, position, edges } from '../../shared/world.js';
 import { isFinal, parkingAt } from '../../shared/simulation.js';
 
@@ -53,12 +54,15 @@ export class WorldView {
     sun.shadow.radius = 2.2;
     this.hemi = new T.HemisphereLight('#fffdf8', '#a6bee9', 2.34);
     this.scene.add(sun, sun.target, this.hemi);
+    this.glow = glowTexture();
+    this.timeOfDay = 'day';
     this.cars = new Cars(this);
     this.views = [];
     buildRoads(this);
     buildTown(this);
     buildCoast(this);
     this.updateBus = schoolBus(this);
+    this.lamps = buildNight(this, this.glow);
     this.weather = new Weather(this);
     this.initModels();
     this.people();
@@ -226,6 +230,16 @@ export class WorldView {
         this.scene.remove(c);
         this.vehicles.delete(id);
       }
+    // The best-run ghost is drawn from data the game sets each frame.
+    const g = this.ghost;
+    if (g && this.ghostCar?.userData.color !== g.color) {
+      if (this.ghostCar) this.scene.remove(this.ghostCar);
+      this.ghostCar = this.cars.ghost(g.color);
+    }
+    if (this.ghostCar) {
+      this.ghostCar.visible = !!g;
+      if (g) this.cars.place(this.ghostCar, g.x, g.z, g.h);
+    }
     for (let i = 0; i < this.peds.length; i++) {
       const { g, arms, legs, e, f, speed } = this.peds[i];
       let x, z, h, stride;
@@ -267,7 +281,7 @@ export class WorldView {
   }
   render(state, views, dt) {
     this.frame++;
-    this.weather.apply(!!state.rain, state.time);
+    this.weather.apply(!!state.rain, state.time, this.timeOfDay);
     this.update(state, dt);
     const r = this.renderer;
     r.setScissorTest(true);
@@ -280,7 +294,7 @@ export class WorldView {
       const view = views[i],
         p = view.p;
       if (!p) continue;
-      if (state.rain) this.weather.beams(p);
+      if (state.rain || this.timeOfDay !== 'day') this.weather.beams(p);
       const width = split && vertical ? this.w / 2 : this.w,
         height = split && !vertical ? this.h / 2 : this.h;
       const x = vertical ? i * width : 0,
@@ -307,6 +321,8 @@ export class WorldView {
         ped.g.visible =
           (ped.g.position.x - p.x) ** 2 + (ped.g.position.z - p.z) ** 2 <
           (this.quality === 'low' ? 72 : 113) ** 2;
+      // Hide the ghost when it overlaps the car the camera follows.
+      if (this.ghostCar && this.ghost) this.ghostCar.visible = dist(p, this.ghost) > 3.2;
       this.park.visible = p.course >= 0 && isFinal(p);
       if (this.park.visible) {
         const a = position(edges[p.edge], parkingAt(edges[p.edge]), 4.38);
@@ -360,7 +376,10 @@ export class WorldView {
           z0 = nearby ? (p.z + views[1].p.z) * 0.5 : p.z;
         const tx = Math.round((x0 + Math.sin(p.h) * 14) * 4) / 4,
           tz = Math.round((z0 - Math.cos(p.h) * 14) * 4) / 4;
-        this.sun.position.set(tx - 59, elev + 74, tz + 29);
+        // At golden hour the light comes low from the sun shown in the sky.
+        if (this.timeOfDay === 'dusk' && !state.rain) this.sun.position.set(tx - 66, elev + 30, tz - 39);
+        else if (this.timeOfDay === 'night') this.sun.position.set(tx + 34, elev + 60, tz - 70);
+        else this.sun.position.set(tx - 59, elev + 74, tz + 29);
         this.sun.target.position.set(tx, elev, tz);
         this.lastShadow = state.time;
         this.shadowPoint = { x: p.x, z: p.z };

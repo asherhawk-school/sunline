@@ -1480,3 +1480,453 @@ a {
 .drivercam:not(.ready) .keys {
   display: none;
 }
+
+/* Controller navigation shows the same focus ring as the keyboard. */
+.padnav :focus,
+.padnav .padfocus {
+  outline: 3px solid #fcdf45;
+  outline-offset: 3px;
+}
+.controlgrid.pad {
+  margin-top: 4px;
+}
+.controlgrid.pad .control > div {
+  min-width: 76px;
+}
+
+/* Lesson report card */
+.result section.report {
+  width: min(460px, 94%);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 24px 26px;
+}
+.report .result-icon {
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.report h2 {
+  margin-top: 2px;
+}
+.stars {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 10px 0 8px;
+}
+.stars i,
+.minis i {
+  color: #ffffff38;
+  display: inline-flex;
+}
+.stars i.on,
+.minis i.on {
+  color: var(--gold);
+}
+.stars i.on svg,
+.minis i.on svg {
+  fill: currentColor;
+}
+.stars i.on {
+  animation: star-pop 0.42s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+.stars i:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.stars i:nth-child(3) {
+  animation-delay: 0.24s;
+}
+@keyframes star-pop {
+  from {
+    transform: scale(0.2) rotate(-30deg);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stars i.on {
+    animation: none;
+  }
+}
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  border-radius: 99px;
+  background: #ffffff14;
+  color: var(--dim);
+}
+.badge.best,
+.badge.first {
+  background: #54efc322;
+  color: var(--mint);
+}
+.reportstats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 18px 0 14px;
+}
+.reportstats div {
+  background: #1e3044;
+  border: 1px solid #ffffff0f;
+  border-radius: 12px;
+  padding: 10px 4px;
+}
+.reportstats b {
+  display: block;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.6px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.reportstats div:first-child b {
+  color: var(--mint);
+}
+.reportstats small {
+  font-size: 11px;
+}
+.report p {
+  margin: 4px 0 18px;
+}
+.reportlog {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.reportlog li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.reportlog li + li {
+  border-top: 1px solid var(--line);
+}
+.reportlog strong {
+  color: var(--bad);
+  min-width: 30px;
+}
+.reportlog b {
+  display: block;
+}
+.report .more {
+  margin-bottom: 4px;
+}
+.report > .primary {
+  margin-top: 14px;
+}
+.reportactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.result .reportactions button {
+  flex: 1 1 calc(50% - 4px);
+  margin: 0;
+  padding: 10px 8px;
+  font-size: 13px;
+}
+.minis {
+  display: inline-flex;
+  gap: 1px;
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+@media (max-height: 640px), (max-width: 560px) {
+  .report .result-icon {
+    display: none;
+  }
+  .reportstats {
+    margin: 12px 0 10px;
+  }
+  .stars {
+    margin: 6px 0;
+  }
+}
+
+/* Badges and lifetime progress */
+.stats.career {
+  margin: 4px 0 14px;
+}
+.career .stat b {
+  font-size: 20px;
+}
+.badges {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  .badges {
+    grid-template-columns: 1fr;
+  }
+}
+.badgecard {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: #ffffff08;
+  border: 1px dashed #ffffff1f;
+  opacity: 0.62;
+}
+.badgecard.got {
+  opacity: 1;
+  background: #1e3044;
+  border: 1px solid #ffda3438;
+}
+.badge-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  flex: none;
+  background: #ffffff10;
+  color: var(--dim);
+}
+.got .badge-icon {
+  background: #ffda3424;
+  color: var(--gold);
+}
+.badgecard b {
+  display: block;
+  font-size: 13.5px;
+}
+.badgecard small {
+  line-height: 1.35;
+}
+.unlock {
+  position: fixed;
+  top: 74px;
+  left: 50%;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 12px 18px 12px 12px;
+  border-radius: 18px;
+  background: #142333f2;
+  border: 1px solid #ffda3466;
+  box-shadow: var(--shadow);
+  color: #f5f8fc;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -16px) scale(0.96);
+  transition:
+    opacity 0.35s,
+    transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.unlock.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+.unlock .unlock-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--gold);
+  color: var(--ink);
+}
+.unlock small {
+  display: block;
+  color: var(--gold);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+.unlock b {
+  display: block;
+  font-size: 16px;
+}
+.unlock span:last-child {
+  display: block;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+@media (prefers-reduced-motion: reduce) {
+  .unlock {
+    transition: opacity 0.2s;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* Errand run chip, hung below the score box */
+.errandbar {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  border-radius: 13px;
+  white-space: nowrap;
+  color: var(--gold);
+}
+.errandbar small {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.errandbar b {
+  display: block;
+  font-size: 14px;
+  letter-spacing: -0.2px;
+  color: #f5f8fc;
+}
+.errandbar time {
+  margin-left: 6px;
+  font-weight: 800;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: #f5f8fc;
+}
+.unlock.sad {
+  border-color: #ffffff2e;
+}
+.unlock.sad .unlock-icon {
+  background: #ffffff1c;
+  color: var(--bad);
+}
+
+/* Photo mode hides the interface. Results and corrections still show. */
+#hud.photo > header,
+#hud.photo .view > *:not(.result) {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+#hud.photo::before {
+  opacity: 0;
+}
+body.shutter::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: white;
+  pointer-events: none;
+  animation: shutter 0.35s ease-out forwards;
+}
+@keyframes shutter {
+  from {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.shutter::after {
+    animation-duration: 0.01s;
+  }
+}
+
+/* Ghost replay */
+.names .ghosttag {
+  color: #bdf2ff;
+  border: 1px dashed #bdf2ff88;
+  background: #0c2433b8;
+}
+.badge.ghostbadge {
+  margin-left: 6px;
+  background: #bdf2ff1f;
+  color: #bdf2ff;
+}
+
+/* Three-way choice inside a settings row */
+.segmented {
+  display: flex;
+  flex: none;
+  align-self: center;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 11px;
+  background: #0f1b29;
+  border: 1px solid #ffffff1a;
+}
+.segmented button {
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.segmented button.on {
+  background: var(--gold);
+  color: var(--ink);
+}
+@media (max-width: 560px) {
+  .setting:has(.segmented) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .segmented button {
+    flex: 1;
+  }
+}
+/* Settings: remappable keyboard controls */
+.keybinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.keybind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px 8px 13px;
+  border-radius: 11px;
+  background: #ffffff0a;
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: left;
+}
+.keybind:hover {
+  background: #ffffff14;
+}
+.keybind.listening {
+  border-color: var(--gold);
+  background: #ffda3414;
+}
+.keybind .wait {
+  color: var(--gold);
+  border-color: var(--gold);
+  animation: keywait 1s ease-in-out infinite;
+}
+@keyframes keywait {
+  50% {
+    opacity: 0.35;
+  }
+}
+.keynote {
+  min-height: 1.4em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .keybind .wait {
+    animation: none;
+  }
+}

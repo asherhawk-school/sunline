@@ -69,9 +69,18 @@ const allActions = new Set([
 ]);
 export const validAction = (action) => allActions.has(action);
 export const inputKeys = ['gas', 'brake', 'left', 'right', 'lookLeft', 'lookRight'];
+// Pedals and steering accept 0–1 from analog triggers and sticks. Keys send
+// true, which is full travel. Looking is always on or off.
+export const analogKeys = new Set(['gas', 'brake', 'left', 'right']);
 export function validInput(v) {
   const input = {};
-  for (const k of inputKeys) input[k] = v?.[k] === true || v?.[k] === 1;
+  for (const k of inputKeys) {
+    const raw = v?.[k];
+    if (raw === true) input[k] = analogKeys.has(k) ? 1 : true;
+    else if (analogKeys.has(k))
+      input[k] = typeof raw === 'number' && raw >= 0.02 ? Math.min(1, Math.round(raw * 100) / 100) : 0;
+    else input[k] = raw === 1;
+  }
   return input;
 }
 export function parkingAt(e) {
@@ -88,7 +97,7 @@ export const isFinal = (p) => p.route?.length === 1 && p.route[0] === p.edge;
 export function destinationS(p) {
   return p.destination?.s ?? parkingAt(edges[p.edge]);
 }
-const blank = () => ({ gas: false, brake: false, left: false, right: false });
+const blank = () => ({ gas: 0, brake: 0, left: 0, right: 0 });
 // A circular red permits an optional right at unsigned junctions. This only
 // opens the possibility. Scanning, pedestrians and traffic still gate entry.
 export function rightOnRed(p) {
@@ -361,6 +370,8 @@ export class Simulation {
       destination: null,
       message: null,
       visited: [],
+      startedAt: this.time,
+      finishedAt: null,
     });
     moveTo(p, e, s ?? ENTRY + 3);
     p.release = false;
@@ -613,6 +624,7 @@ export class Simulation {
           return;
         }
         p.completed = true;
+        p.finishedAt = this.time;
         p.message = null;
       }
       p.gear = 0;
@@ -994,9 +1006,11 @@ export class Simulation {
     this.hazards(p, out);
     if (!p.belt || p.gear === 0 || (p.rain && !p.headlights)) return;
     const input = p.input,
-      braking = input.brake;
-    const gas = input.gas && !p.release && !braking && p.lock <= this.time;
-    const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      pedal = +input.brake || 0,
+      braking = pedal > 0;
+    const throttle = !p.release && !braking && p.lock <= this.time ? +input.gas || 0 : 0,
+      gas = throttle > 0;
+    const steer = (+input.right || 0) - (+input.left || 0);
     if (!p.cross) this.recordStop(p, dt, remain);
     if (p.lock > this.time) return;
     if (
@@ -1105,9 +1119,14 @@ export class Simulation {
       ) {
         force = clamp((p.v * p.v) / (2 * (remain - 0.86)), 2.1, force);
       }
-      p.v = Math.max(0, p.v - force * dt);
-    } else if (gas) p.v += Math.max(1.45, 3.63 - p.v * 0.14) * dt;
-    else p.v = Math.max(0, p.v - (0.55 + p.v * p.v * 0.004) * dt);
+      // A light squeeze of an analog trigger still slows the car noticeably.
+      p.v = Math.max(0, p.v - force * (0.2 + 0.8 * Math.min(1, pedal)) * dt);
+    } else {
+      const coast = 0.55 + p.v * p.v * 0.004;
+      if (gas)
+        p.v = Math.max(0, p.v + (Math.max(1.45, 3.63 - p.v * 0.14) * throttle - coast * (1 - throttle)) * dt);
+      else p.v = Math.max(0, p.v - coast * dt);
+    }
     if (!gas && p.v < 0.055) p.v = 0;
     const onTurn = p.cross?.turn;
     const posted = p.cross ? Math.min(e.limit, out.limit) : e.limit;

@@ -54,25 +54,40 @@ export class Weather {
     this.light.visible = false;
     env.scene.add(this.light, this.light.target);
   }
-  apply(wet, time) {
+  // Lighting for each combination of weather and time of day ('day', 'dusk'
+  // or 'night'). Rain keeps its overcast look, darker later in the day.
+  apply(wet, time, sky = 'day') {
     this.drops.material.uniforms.tm.value = time;
-    if (this.wet === wet) return;
+    if (this.wet === wet && this.sky === sky) return;
     this.wet = wet;
-    const e = this.env;
+    this.sky = sky;
+    const e = this.env,
+      dusk = sky === 'dusk',
+      night = sky === 'night',
+      gold = dusk && !wet;
+    const pick = (day, golden, dark, rain, rainDusk, rainNight) =>
+      wet ? (night ? rainNight : dusk ? rainDusk : rain) : night ? dark : dusk ? golden : day;
     this.drops.visible = wet;
-    e.scene.fog.color.set(wet ? '#a5bbcb' : '#c0dff4');
-    e.scene.fog.density = wet ? 0.0091 : 0.00475;
-    e.sun.intensity = wet ? 0.59 : 2.21;
-    e.sun.color.set(wet ? '#d8e9f8' : '#ffe6bc');
-    e.hemi.intensity = wet ? 1.94 : 2.34;
-    e.hemi.color.set(wet ? '#ccddf1' : '#fffdf8');
+    e.scene.fog.color.set(pick('#c0dff4', '#e8b8a2', '#0b1424', '#a5bbcb', '#8e98ab', '#1b2533'));
+    e.scene.fog.density = pick(0.00475, 0.0052, 0.0062, 0.0091, 0.0091, 0.0095);
+    e.sun.intensity = pick(2.21, 1.9, 0.55, 0.59, 0.42, 0.18);
+    e.sun.color.set(pick('#ffe6bc', '#ffa45c', '#a9bfff', '#d8e9f8', '#d8e9f8', '#a9bfff'));
+    e.hemi.intensity = pick(2.34, 1.5, 0.72, 1.94, 1.45, 0.62);
+    e.hemi.color.set(pick('#fffdf8', '#ffcdb8', '#6b86c9', '#ccddf1', '#ccddf1', '#7187b8'));
+    e.hemi.groundColor.set(gold ? '#8a6f93' : night ? '#1c2436' : '#a6bee9');
+    e.sky.uniforms.night.value = night ? 1 : 0;
+    e.water.uniforms.night.value = night ? 1 : 0;
+    if (e.lamps) e.lamps.visible = night;
     e.rockMaterial.fog = wet;
     e.rockMaterial.needsUpdate = true;
     e.sky.uniforms.wet.value = wet ? 1 : 0;
+    e.sky.uniforms.dusk.value = gold ? 1 : 0;
     e.water.uniforms.wet.value = wet ? 1 : 0;
+    e.water.uniforms.dusk.value = gold ? 1 : 0;
     e.asphalt.color.set(wet ? '#adbccf' : 'white');
     e.asphalt.specular.set(wet ? '#8ebbd5' : '#000000');
-    this.light.visible = wet;
+    this.light.visible = wet || dusk || night;
+    e.lastShadow = -1;
   }
   beams(p) {
     const s = Math.sin(p.h),
@@ -82,7 +97,7 @@ export class Weather {
     const x = p.x + 11 * s,
       z = p.z - 11 * c;
     this.light.target.position.set(x, ground(x, z), z);
-    this.light.intensity = p.headlights ? 112 : 0;
+    this.light.intensity = p.headlights ? (this.sky === 'night' ? 150 : 112) : 0;
   }
 }
 export function wipers(scene, solid) {

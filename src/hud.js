@@ -1,4 +1,5 @@
 import { icon, key, logo, escapeHTML } from './icons.js';
+import { stopName } from './errands.js';
 import { drawMap } from './map.js';
 import {
   MPH,
@@ -38,6 +39,8 @@ export const binds = [
     park: 'P',
     retry: '↵',
     glance: 'Z X',
+    rear: 'F',
+    lights: 'T',
   },
   {
     belt: '↵',
@@ -51,6 +54,8 @@ export const binds = [
     park: 'L',
     retry: '↵',
     glance: 'N M',
+    rear: 'J',
+    lights: 'U',
   },
 ];
 const setText = (el, value) => {
@@ -128,7 +133,7 @@ function controls(k, split) {
     group(k.brake, 'Brake') +
     group(k.steer, 'Steer') +
     group(k.left + ' ' + k.right, 'Signals') +
-    (split ? '' : group('H', 'Help'))
+    (split ? '' : k.pad ? group('☰', 'Menu') : group('H', 'Help'))
   );
 }
 function touch() {
@@ -180,8 +185,9 @@ function coach(p, k, touchMode) {
       return [
         'red',
         'Right on red · Look ' + d + ' (' + (p.scan + 1) + '/3)',
-        'Hold ' +
-          (touchMode ? (p.scan === 1 ? 'R ›' : '‹ L') : btn) +
+        (k.pad
+          ? 'Push the right stick ' + d
+          : 'Hold ' + (touchMode ? (p.scan === 1 ? 'R ›' : '‹ L') : btn)) +
           ' to check. You can wait for green.',
         'warn',
       ];
@@ -190,7 +196,9 @@ function coach(p, k, touchMode) {
       'Look ' + d + '  ·  ' + (p.scan + 1) + ' of 3',
       touchMode
         ? 'Hold the ' + (p.scan === 1 ? 'R ›' : '‹ L') + ' view button while stopped.'
-        : 'Hold ' + btn + ' to check for traffic while stopped.',
+        : k.pad
+          ? 'Hold the right stick ' + d + ' to check for traffic while stopped.'
+          : 'Hold ' + btn + ' to check for traffic while stopped.',
       'info',
     ];
   }
@@ -442,6 +450,7 @@ export class Hud {
         <span class="shield">${icon('shield', 26)}</span>
         <div><span class="scorelabel">${split ? 'DRIVER ' + (i + 1) : 'DRIVE SCORE'}</span><div class="scoretrack"><i></i></div></div>
         <b>100</b>
+        <div class="errandbar glass" hidden></div>
       </div>
       <div class="nav-card instruction" hidden></div>
       <div class="names"></div><span class="looklabel" hidden></span>
@@ -458,7 +467,7 @@ export class Hud {
       <div class="bottomcenter">
         <div class="toast" aria-live="polite" hidden></div>
         <button class="belt" data-do="belt" data-i="${i}">${icon('belt', 24)}<span>Buckle up to drive</span>${key(k.belt)}</button>
-        <button hidden class="belt lampbtn" data-do="headlights" data-i="${i}">${icon('light', 22)}<span>Low beams &amp; wipers</span>${key(i ? 'U' : 'T')}</button>
+        <button hidden class="belt lampbtn" data-do="headlights" data-i="${i}">${icon('light', 22)}<span>Low beams &amp; wipers</span>${key(k.lights)}</button>
         <button class="keys" data-do="guide" aria-label="View controls">${controls(k, split)}</button>
       </div>
       <div class="result" hidden></div>
@@ -486,6 +495,8 @@ export class Hud {
     this.names = get('.names');
     this.looklabel = get('.looklabel');
     this.result = get('.result');
+    this.errandbar = get('.errandbar');
+    this.errandKey = '';
     this.lastMap = -2;
     this.mapPoint = null;
     this.resultKey = '';
@@ -562,9 +573,15 @@ export class Hud {
       : null;
     this.card('instruction', p.retry || p.completed ? null : machine);
     this.card('toast', p.retry || p.completed || !p.belt || !this.lamps.hidden ? null : msg);
-    this.updateResult(p);
-    if (state.players.length > 1 && view.project) {
+    this.updateResult(p, view);
+    this.updateErrand(view.errand, state.time);
+    if ((state.players.length > 1 || state.ghost) && view.project) {
       let html = '';
+      if (state.ghost && dist(p, state.ghost) > 3.2 && dist(p, state.ghost) < 132) {
+        const q = view.project(state.ghost, 2.18);
+        if (q.visible)
+          html += `<span class="ghosttag" style="left:${q.x}px;top:${q.y}px">${escapeHTML(state.ghost.label)}</span>`;
+      }
       for (const other of state.players) {
         if (
           p === other ||
@@ -593,6 +610,8 @@ export class Hud {
     } else if (this.names.childNodes.length) this.names.textContent = '';
   }
   card(type, data) {
+    // The voice keeps its own memory of what it said, so give it every frame.
+    this.voice?.card(data, type);
     const k = data ? data.join('|') : '';
     if (this[type + 'Key'] === k) return;
     this[type + 'Key'] = k;
@@ -603,30 +622,98 @@ export class Hud {
       el.innerHTML = formatCard(data);
     }
   }
-  updateResult(p) {
-    const keyName = p.retry?.reason || (p.completed ? 'win' : '');
+  updateErrand(run, time) {
+    const key = run ? [run.at, run.stops.length, Math.floor(time - run.startedAt)].join() : '';
+    if (key === this.errandKey) return;
+    this.errandKey = key;
+    this.errandbar.hidden = !run;
+    if (!run) return;
+    const name = stopName(run);
+    this.errandbar.innerHTML = `${icon('flag', 16)}<span><small>Errand ${run.at + 1} of ${run.stops.length}</small><b>${escapeHTML(name)}</b></span><time>${clock(time - run.startedAt)}</time>`;
+  }
+  useBinds(k) {
+    if (this.k === k) return;
+    this.k = k;
+    this.el.querySelector('.keys').innerHTML = controls(k, this.split);
+    this.belt.querySelector('kbd').textContent = k.belt;
+    this.lamps.querySelector('kbd').textContent = k.lights;
+    // Redraw cards so their key hints match the new controls.
+    this.instructionKey = '';
+    this.resultKey = '';
+  }
+  updateResult(p, view = {}) {
+    const keyName =
+      p.retry?.reason ||
+      (p.completed ? ['win', p.course, p.score, view.previousBest ?? ''].join(':') : '');
     if (keyName === this.resultKey) return;
     this.resultKey = keyName;
     this.result.hidden = !keyName;
     if (!keyName) return;
-    const win = p.completed,
-      redo = p.retry?.full;
-    const title = win ? 'Drive complete' : p.retry.reason;
-    const subtitle = win ? COURSES[p.course]?.name : p.course >= 0 ? 'Driving school' : 'Free drive';
-    const detail = win
-      ? 'Parked safely after ' +
-        p.clean +
-        ' junctions. ' +
-        (p.errors
-          ? 'You corrected ' + p.errors + ' mistake' + (p.errors === 1 ? '' : 's') + '.'
-          : 'A clean drive with no mistakes.')
-      : p.retry.detail;
-    const action = win ? 'finish' : 'retry',
-      label = win ? 'Continue driving' : redo ? 'Restart drive' : 'Retry approach';
-    this.result.innerHTML = `<section><div class="result-icon ${win ? 'win' : ''}">${icon(win ? 'trophy' : 'alert', 33)}</div>
-      <div class="eyebrow">${escapeHTML(subtitle)} · ${win ? p.score + ' POINTS' : '−' + p.retry.points + ' POINTS'}</div>
-      <h2>${escapeHTML(title)}</h2><p>${escapeHTML(detail)}</p>
-      <button data-i="${this.index}" data-do="${action}" class="primary">${label} ${key(this.split && !this.index ? 'B' : '↵')}</button>
-      ${win && !this.split ? '<button data-do="courses" class="secondary">Choose another drive</button>' : ''}</section>`;
+    const hint = key(this.k.pad ? 'A' : this.split && !this.index ? this.k.belt : '↵');
+    if (p.completed) {
+      this.result.innerHTML = this.report(p, view, hint);
+      return;
+    }
+    const redo = p.retry.full;
+    const subtitle = p.course >= 0 ? 'Driving school' : 'Free drive';
+    const label = redo ? 'Restart drive' : 'Retry approach';
+    this.result.innerHTML = `<section><div class="result-icon">${icon('alert', 33)}</div>
+      <div class="eyebrow">${subtitle} · −${p.retry.points} POINTS</div>
+      <h2>${escapeHTML(p.retry.reason)}</h2><p>${escapeHTML(p.retry.detail)}</p>
+      <button data-i="${this.index}" data-do="retry" class="primary">${label} ${hint}</button></section>`;
+  }
+  // A lesson debrief: stars, personal best, time and what to review.
+  report(p, view, hint) {
+    const c = COURSES[p.course],
+      solo = !this.split,
+      next = solo ? COURSES[p.course + 1] : null;
+    const earned = starsFor(p),
+      prev = view.previousBest || 0;
+    const time = p.finishedAt != null && p.startedAt != null ? clock(p.finishedAt - p.startedAt) : '–';
+    const badge = !prev
+      ? ['first', 'First pass']
+      : p.score > prev
+        ? ['best', 'New best · was ' + prev]
+        : ['', 'Your best · ' + prev];
+    const title = c.exam ? 'Test passed' : p.errors ? 'Drive complete' : 'Perfect drive';
+    const button = (cmd, label, cls = 'secondary', value = '') =>
+      `<button data-i="${this.index}" data-do="${cmd}" ${value !== '' ? 'data-value="' + value + '"' : ''} class="${cls}">${label}</button>`;
+    const log = p.history.length
+      ? `<ul class="reportlog">${p.history
+          .slice(0, 3)
+          .map(
+            (t) =>
+              `<li><strong>−${t.points}</strong><span><b>${escapeHTML(t.reason)}</b><small>${escapeHTML(t.road)}</small></span></li>`
+          )
+          .join('')}</ul>${p.errors > 3 ? '<small class="more">+' + (p.errors - 3) + ' more in the drive log</small>' : ''}`
+      : `<p>Parked safely with no corrections. ${next ? 'Ready for the next lesson.' : 'You have finished every lesson.'}</p>`;
+    const extras = solo
+      ? [
+          button('course', c.exam ? 'Retake test' : 'Retry lesson', 'secondary', p.course),
+          p.errors ? button('rules', 'Review rules') : '',
+          next ? button('finish', 'Free drive') : '',
+          button('courses', 'All lessons'),
+        ].filter(Boolean)
+      : [];
+    return `<section class="report"><div class="result-icon win">${icon('trophy', 30)}</div>
+      <div class="eyebrow">Lesson ${p.course + 1} · ${escapeHTML(c.name)}</div>
+      <h2>${title}</h2>
+      <div class="stars" role="img" aria-label="${earned} of 3 stars">${[1, 2, 3].map((n) => `<i class="${n <= earned ? 'on' : ''}">${icon('star', 26)}</i>`).join('')}</div>
+      <span class="badge ${badge[0]}">${badge[1]}</span>${view.ghostSaved ? '<span class="badge ghostbadge">Ghost saved</span>' : ''}
+      <div class="reportstats">
+        <div><b>${p.score}</b><small>Score</small></div>
+        <div><b>${time}</b><small>Time</small></div>
+        <div><b>${p.clean}</b><small>Junctions</small></div>
+        <div><b>${p.errors}</b><small>Corrections</small></div>
+      </div>
+      ${log}
+      ${next ? button('course', 'Next: ' + escapeHTML(next.name) + ' ' + hint, 'primary', p.course + 1) : button('finish', 'Continue driving ' + hint, 'primary')}
+      ${extras.length ? '<div class="reportactions">' + extras.join('') + '</div>' : ''}</section>`;
   }
 }
+// Three stars for no corrections, two for a strong recovery, one for finishing.
+export const starsFor = (p) => (!p.errors ? 3 : p.score >= 85 ? 2 : 1);
+export const clock = (seconds) => {
+  const s = Math.max(0, Math.round(seconds));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+};

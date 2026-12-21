@@ -23,6 +23,7 @@ export class RoomClient {
     this.id = '';
     this.current = null;
     this.lastKeys = '';
+    this.lastHeld = '';
     this.lastSend = 0;
   }
   join(code, options) {
@@ -77,7 +78,15 @@ export class RoomClient {
   input(keys) {
     const k = JSON.stringify(keys),
       t = performance.now();
-    if (k === this.lastKeys && t - this.lastSend < 190) return;
+    // Resend unchanged input as a keep-alive. Pressing or releasing a control
+    // goes out at once. Analog pedals can change every frame, so pressure
+    // changes alone are capped at about 30 per second.
+    const held = Object.keys(keys)
+      .filter((name) => keys[name])
+      .join();
+    const wait = k === this.lastKeys ? 190 : held === this.lastHeld ? 33 : 0;
+    if (t - this.lastSend < wait) return;
+    this.lastHeld = held;
     this.lastKeys = k;
     this.lastSend = t;
     this.send({ type: 'input', keys });

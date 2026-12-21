@@ -50,6 +50,10 @@ const paths = {
   list: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1m-1 7h1m-1 7h1"/>',
   light: '<path d="M3 8h6l3-3h4l5 4v6l-5 4h-4l-3-3H3Z"/>',
   tick: '<path stroke-width="2.6" d="m4.5 12 5 5 10-11"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.2"/><path d="M8 10.5V7.4a4 4 0 0 1 8 0v3.1"/>',
+  star: '<path d="m12 2.6 2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.3l-5.9 3.2 1.3-6.5-4.9-4.6 6.6-.8Z"/>',
+  gamepad:
+    '<path d="M7.3 6h9.4a4.6 4.6 0 0 1 4.5 3.7l1 5.6a2.9 2.9 0 0 1-5 2.4L15.6 16H8.4l-1.6 1.7a2.9 2.9 0 0 1-5-2.4l1-5.6A4.6 4.6 0 0 1 7.3 6ZM7.5 9.5v4m-2-2h4"/><circle cx="15.5" cy="10.5" r=".9"/><circle cx="17.5" cy="12.8" r=".9"/>',
 };
 export const icon = (id, w = 20) =>
   '<svg aria-hidden="true" width="' +

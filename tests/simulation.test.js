@@ -10,6 +10,7 @@ import {
   PARK_LAT,
   safeLimit,
   safeGap,
+  validInput,
 } from '../shared/simulation.js';
 import {
   START,
@@ -83,6 +84,60 @@ test('seat belt is required, releasing the gas coasts and braking never shifts i
   run(s, 1);
   assert.ok(p.z > before);
   assert.ok(p.v * MPH <= 5);
+});
+
+test('analog pedals and steering are clamped to 0–1 and keys count as full travel', () => {
+  assert.deepEqual(validInput({ gas: true, brake: 0.35, left: 7, right: -1, lookLeft: 1, lookRight: 0.5 }), {
+    gas: 1,
+    brake: 0.35,
+    left: 1,
+    right: 0,
+    lookLeft: true,
+    lookRight: false,
+  });
+  assert.deepEqual(validInput({ gas: '1', brake: NaN, left: 0.01, right: 0.333 }), {
+    gas: 0,
+    brake: 0,
+    left: 0,
+    right: 0.33,
+    lookLeft: false,
+    lookRight: false,
+  });
+  assert.equal(validInput(null).gas, 0);
+});
+
+test('partial throttle and a light brake squeeze are gentler than full pedal travel', () => {
+  const speedAfter = (gas, seconds) => {
+    const { s, p } = setup();
+    s.action(p.id, 'belt');
+    s.input(p.id, { gas });
+    run(s, seconds);
+    return p.v;
+  };
+  const light = speedAfter(0.4, 2),
+    full = speedAfter(1, 2);
+  assert.ok(light > 0.5, 'a light press still moves the car');
+  assert.ok(light < full * 0.6, 'partial throttle accelerates more slowly');
+  assert.equal(speedAfter(0.02, 2), 0, 'a resting trigger does not creep');
+  const slowing = (brake) => {
+    const { s, p } = setup();
+    place(p, START, 150, 10);
+    s.input(p.id, { brake });
+    run(s, 0.5);
+    return 10 - p.v;
+  };
+  assert.ok(slowing(0.25) > 0.8, 'a light squeeze slows the car');
+  assert.ok(slowing(0.25) < slowing(1) * 0.6, 'full braking is much stronger');
+});
+
+test('a finished lesson records when it started and when the car was parked', () => {
+  const { s, p } = setup();
+  run(s, 2);
+  s.action(p.id, 'course', 0);
+  assert.equal(p.startedAt, s.time);
+  assert.equal(p.finishedAt, null);
+  const snapshot = s.snapshot().players[0];
+  assert.equal(snapshot.startedAt, p.startedAt);
 });
 
 test('a rolling stop is blocked at the painted line and requires a fresh gas press', () => {
@@ -280,7 +335,8 @@ test('speed assist observes a posted school limit and the exam judges speeding',
   run(s, 6);
   assert.ok(p.v * MPH <= 15 && p.v * MPH > 14);
   assert.equal(p.errors, 0);
-  s.action(p.id, 'course', 3);
+  const exam = COURSES.findIndex((c) => c.exam);
+  s.action(p.id, 'course', exam);
   place(p, edges[p.edge], 90);
   pedal(s, p);
   run(s, 5);
@@ -289,7 +345,18 @@ test('speed assist observes a posted school limit and the exam judges speeding',
   s.action(p.id, 'retry');
   assert.equal(p.score, 100);
   assert.equal(p.clean, 0);
-  assert.equal(p.route.length, COURSES[3].path.length);
+  assert.equal(p.route.length, COURSES[exam].path.length);
+});
+test('lessons have unique names, end on a level curb and keep the final test last', () => {
+  assert.equal(new Set(COURSES.map((c) => c.name)).size, COURSES.length);
+  assert.equal(COURSES.at(-1).exam, true);
+  assert.equal(COURSES.filter((c) => c.exam).length, 1);
+  for (const c of COURSES) {
+    const last = edges[c.path.at(-1)];
+    assert.ok(Math.abs(last.from.y - last.to.y) <= 0.5, c.name + ' parks on a level street');
+    assert.ok(!last.road.bridge, c.name + ' does not park on a bridge');
+    assert.ok(c.start < edges[c.path[0]].len - ENTRY, c.name + ' starts on its first street');
+  }
 });
 test('the right-hand driver has priority in a simultaneous all-way stop', () => {
   const { s, p } = setup(),
@@ -482,6 +549,7 @@ for (const rain of [false, true])
       assert.equal(p.history.length, 0);
       assert.equal(p.gear, 0);
       assert.equal(p.clean, c.path.length - 1);
+      assert.ok(p.finishedAt > p.startedAt);
     });
 
 test('a school bus goes amber, then red, and stops traffic from both directions', () => {

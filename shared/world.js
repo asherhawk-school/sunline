@@ -314,6 +314,20 @@ export const COURSES = [
     skill: 'Speed & priority',
   },
   {
+    name: 'Harbor loop',
+    desc: 'Circle Harbor Market. Yield, try a right on red and make a signaled left at a light.',
+    nodes: [45, 46, 47, 57, 56, 66, 65, 55],
+    start: 104,
+    skill: 'Yields & signals',
+  },
+  {
+    name: 'Canyon climb',
+    desc: 'Climb into Canyon Hills, take a run of ridge stop signs and park on the hillside.',
+    nodes: [64, 74, 84, 83, 82, 72, 73],
+    start: 116,
+    skill: 'Hills & stop signs',
+  },
+  {
     name: 'Downtown test',
     desc: 'Complete the city route in one clean drive. Speed assist is off for this test.',
     nodes: [35, 34, 44, 54, 55, 45, 44, 43, 33],

@@ -20,11 +20,11 @@ function atmosphere(env) {
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { tm: { value: 0 }, wet: { value: 0 } },
+      uniforms: { tm: { value: 0 }, wet: { value: 0 }, dusk: { value: 0 }, night: { value: 0 } },
       vertexShader: `varying vec3 v;
     void main(){v=position; gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}`,
       fragmentShader: `varying vec3 v;
-    uniform float tm,wet;
+    uniform float tm,wet,dusk,night;
     ${noise}
     void main(){
       vec3 ray=normalize(v);
@@ -33,21 +33,44 @@ function atmosphere(env) {
       col=mix(col,vec3(.077,.5,.946),smoothstep(.07,.48,h));
       col=mix(col,vec3(.034,.29,.81),smoothstep(.41,.96,h));
       vec3 sun=normalize(vec3(-.77,.46,-.92));
+      if(dusk>.5){
+        // Golden hour: a warm horizon under a violet sky and a low sun.
+        col=mix(vec3(1.,.56,.31),vec3(.99,.66,.52),smoothstep(-.02,.1,h));
+        col=mix(col,vec3(.55,.47,.72),smoothstep(.08,.4,h));
+        col=mix(col,vec3(.17,.21,.47),smoothstep(.36,.95,h));
+        sun=normalize(vec3(-.86,.09,-.5));
+      }
       float d=distance(sun,ray);
-      col+=vec3(1.,.723,.372)*(.12*exp(-d*2.85)+.56*exp(-d*9.5));
-      col=mix(col,vec3(1.,.993,.879),1.-smoothstep(.047,.051,d));
+      if(night>.5){
+        // Night: deep blue sky, scattered stars and a pale moon.
+        col=mix(vec3(.09,.12,.24),vec3(.035,.055,.13),smoothstep(-.02,.22,h));
+        col=mix(col,vec3(.012,.02,.06),smoothstep(.2,.9,h));
+        vec3 q=floor(ray*240.);
+        float star=hash(q.xy+q.z*17.13);
+        col+=vec3(.85,.9,1.)*step(.9962,star)*smoothstep(.06,.3,h)*(.6+.4*sin(tm*2.+star*90.));
+        vec3 moon=normalize(vec3(.42,.38,-.82));
+        float md=distance(moon,ray);
+        col+=vec3(.45,.55,.8)*(.09*exp(-md*3.5));
+        col=mix(col,vec3(.93,.95,1.),1.-smoothstep(.028,.031,md));
+      } else {
+        col+=vec3(1.,.723,.372)*(.12*exp(-d*2.85)+.56*exp(-d*9.5))*(1.+dusk*.7);
+        col=mix(col,mix(vec3(1.,.993,.879),vec3(1.,.83,.58),dusk),1.-smoothstep(.047,.051+dusk*.012,d));
+      }
       if(h>.025) {
         vec2 p=ray.xz/(h+.013)*1.29 + vec2(0.,tm*.006);
         float n=noise(p)*.64+noise(p*2.49)*.24+noise(p*5.31)*.12;
         float mask=smoothstep(.58,.69,n)*smoothstep(.03,.14,h);
         vec3 clouds=mix(vec3(.897,.93,.99),vec3(1.,.996,.941),smoothstep(.57,.735,n));
-        col=mix(col,clouds,mask*.94);
+        clouds=mix(clouds,mix(vec3(.98,.6,.5),vec3(1.,.8,.62),smoothstep(.57,.735,n)),dusk);
+        clouds=mix(clouds,vec3(.1,.12,.2),night);
+        col=mix(col,clouds,mask*(.94-night*.5));
       }
       if(wet>.5){
         vec2 p=ray.xz/(h+.08)*1.34+vec2(tm*.014,0.);
         float f=noise(p)*.57+noise(p*2.1)*.3+noise(p*5.6)*.13;
         col=mix(vec3(.68,.76,.838),vec3(.25,.36,.49),smoothstep(.01,.68,h));
         col+=(f-.51)*.235*smoothstep(.01,.14,h);
+        col=mix(col,col*vec3(.17,.2,.28),night);
       }
       gl_FragColor=vec4(col,1.);
     }`,
@@ -59,10 +82,10 @@ function atmosphere(env) {
   const water = new T.Mesh(
     new T.PlaneGeometry(1900, 3100, 1, 1),
     new T.ShaderMaterial({
-      uniforms: { tm: { value: 0 }, wet: { value: 0 } },
+      uniforms: { tm: { value: 0 }, wet: { value: 0 }, dusk: { value: 0 }, night: { value: 0 } },
       vertexShader: `varying vec3 wp;
     void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
-      fragmentShader: `uniform float tm,wet;varying vec3 wp;
+      fragmentShader: `uniform float tm,wet,dusk,night;varying vec3 wp;
     ${noise}
     void main(){
       vec2 coord=wp.xz;
@@ -75,7 +98,9 @@ function atmosphere(env) {
       col=mix(col,vec3(.65,.904,.961),.54*smoothstep(.77,.96,edge)*smoothstep(-28.,-18.,wp.x));
       col+=vec3(.56,.58,.53)*smoothstep(1.04,1.17,f);
       col=mix(col,vec3(.842,.91,.967),smoothstep(290.,900.,dist));
+      if(dusk>.5)col=mix(col*vec3(.95,.72,.74)+vec3(.1,.04,.02),vec3(.97,.64,.48),smoothstep(240.,900.,dist));
       if(wet>.5)col=mix(vec3(.187,.432,.518)+.13*f,vec3(.68,.765,.82),smoothstep(15.,257.,dist));
+      if(night>.5)col=mix(col*vec3(.12,.15,.24)+vec3(.0,.01,.03),vec3(.06,.09,.18),smoothstep(240.,900.,dist))+vec3(.5,.55,.7)*smoothstep(1.1,1.2,f)*.25;
       gl_FragColor=vec4(col,1.);
     }`,
     })

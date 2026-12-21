@@ -13,10 +13,22 @@ import {
   ENTRY,
 } from '../shared/world.js';
 import { parkingAt } from '../shared/simulation.js';
-import { binds } from './hud.js';
 import { rules, questions, sources } from './lessons.js';
+import { BADGES } from './progress.js';
+import { clock } from './hud.js';
+import { ACTIONS, keyLabel } from './keys.js';
 
-const tabs = [
+// Fisher–Yates. Each attempt asks the questions, and their choices, in a new order.
+function shuffled(n) {
+  const a = [...Array(n).keys()];
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export const tabs = [
   ['pause', 'wheel', 'Drive'],
   ['courses', 'school', 'Lessons'],
   ['map', 'map', 'Map'],
@@ -39,8 +51,7 @@ const source = (i) =>
   i === null
     ? ''
     : '<a target="_blank" rel="noreferrer" href="' + sources[i][1] + '">DMV handbook ↗</a>';
-const controls = (i, split = false) => {
-  const k = binds[i];
+const controls = (k, i, split = false) => {
   return [
     [k.belt, 'Buckle seat belt'],
     [k.gas, 'Accelerate'],
@@ -51,8 +62,8 @@ const controls = (i, split = false) => {
     [k.park, 'Parking brake'],
     [k.camera, 'Change camera'],
     [k.glance, 'Look left / right'],
-    [i ? 'J' : 'F', 'Look behind'],
-    [i ? 'U' : 'T', 'Low beams and wipers'],
+    [k.rear, 'Look behind'],
+    [k.lights, 'Low beams and wipers'],
     ...(split
       ? []
       : [
@@ -70,14 +81,19 @@ export class Menu {
     this.tab = '';
     this.player = 0;
     this.sub = 'controls';
-    this.quiz = 0;
-    this.answer = -1;
-    this.correct = 0;
+    this.newQuiz();
     this.error = '';
     this.busy = false;
     this.selected = null;
     this.suggestedCode = '';
     this.listKey = '';
+  }
+  newQuiz() {
+    this.quiz = 0;
+    this.answer = -1;
+    this.correct = 0;
+    this.order = shuffled(questions.length);
+    this.choices = questions.map((q) => shuffled(q[1].length));
   }
   open(tab, i = 0) {
     if (this.busy) return;
@@ -88,6 +104,8 @@ export class Menu {
     this.error = '';
     this.listKey = '';
     if (tab === 'guide') this.sub = 'controls';
+    this.rebinding = null;
+    this.keyNote = '';
     this.render();
   }
   close() {
@@ -96,6 +114,7 @@ export class Menu {
       this.busy = false;
     }
     this.tab = '';
+    this.rebinding = null;
     this.el.innerHTML = '';
     this.app.pause(false);
   }
@@ -208,17 +227,29 @@ export class Menu {
           length += turn.len - 2 * ENTRY + (e === last ? parkingAt(e) : e.len);
         }
         const miles = length / 1609.344;
-        return `<button data-do="course" data-value="${i}" class="course" style="--accent:${['#63ebbe', '#ffcf56', '#71caff', '#c69fff'][i]}">
+        return `<button data-do="course" data-value="${i}" class="course" style="--accent:${c.exam ? '#c69fff' : ['#63ebbe', '#ffcf56', '#71caff', '#ff9d7a', '#9be56f'][i % 5]}">
           <div class="course-head"><span>0${i + 1}</span><small>${c.skill}</small>${icon(m ? 'trophy' : 'arrow', 19)}</div>
           <b>${c.name}</b>
           <p>${c.desc}</p>
-          <div class="course-foot">${c.path.length - 1} junctions · ${miles.toFixed(1)} mi${m ? ' · Best ' + m : ''}</div>
+          <div class="course-foot">${c.path.length - 1} junctions · ${miles.toFixed(1)} mi${m ? ' · Best ' + m : ''}${m ? '<span class="minis" role="img" aria-label="' + (app.saved.stars[i] || 1) + ' of 3 stars">' + [1, 2, 3].map((n) => '<i class="' + (n <= (app.saved.stars[i] || 1) ? 'on' : '') + '">' + icon('star', 13) + '</i>').join('') + '</span>' : ''}</div>
         </button>`;
       }).join('')}</div>
-      <div class="section-title"><span>${app.saved.best.filter((x) => x).length} of 4 completed on this device</span>
-      ${cta('drive', p.course >= 0 ? 'Return to free drive' : 'New free drive', 'wheel', 'secondary')}</div>
+      <div class="section-title"><span>${app.saved.best.filter((x) => x).length} of ${COURSES.length} completed on this device</span>
+      <div class="mapactions">${cta('errand', 'Errand run', 'flag', 'secondary')}${cta('drive', p.course >= 0 ? 'Return to free drive' : 'New free drive', 'wheel', 'secondary')}</div></div>
       ${app.split ? '<p class="footnote">Starting a lesson puts both drivers on the same route. Scores are individual.</p>' : ''}
-      <p class="footnote">Choosing a new drive starts a fresh score. Use the map to navigate without a test.</p>`;
+      <p class="footnote">Choosing a new drive starts a fresh score. Use the map to navigate without a test. An errand run times a drive to three random landmarks${app.progress.data.errandBest ? ' · Best ' + clock(app.progress.data.errandBest) : ''}.</p>
+      ${this.progressView()}`;
+  }
+  progressView() {
+    const pr = this.app.progress,
+      d = pr.data;
+    return `<div class="section-title"><h3>${icon('trophy', 20)}Your progress</h3><span>${pr.earned} of ${BADGES.length} badges</span></div>
+      <div class="stats career">${stat(d.miles.toFixed(1) + ' mi', 'Driven')}${stat(Math.round(d.junctions), 'Junctions cleared')}${stat(d.lessons, 'Lessons finished')}${stat(d.districts.length + ' / 7', 'Districts seen')}</div>
+      <div class="badges">${BADGES.map((b) => {
+        const got = pr.has(b.id);
+        return `<div class="badgecard ${got ? 'got' : ''}" aria-label="${b.name}${got ? ', earned' : ', locked'}"><span class="badge-icon">${icon(got ? b.icon : 'lock', 20)}</span><div><b>${b.name}</b><small>${b.desc}</small></div></div>`;
+      }).join('')}</div>
+      <p class="footnote">Progress is saved in this browser only.</p>`;
   }
   map(p) {
     const r = roads[this.selected?.road],
@@ -231,16 +262,20 @@ export class Menu {
     const locked = p.retry || p.completed;
     this.pinSerial = pin?.id ?? 0;
     const selected = r && name ? name : r ? r.name : edges[p.edge].name;
+    const errand = app.views[this.player]?.errand;
     const actions = r
       ? (group && (!pin || mine)
           ? cta('share', mine ? 'Move flag' : 'Meet here', 'flag', 'secondary')
-          : '') + cta('navigate', 'Start route', 'route')
-      : p.route.length
-        ? cta('cancel', 'End route', 'close', 'secondary')
-        : cta('close', 'Keep driving', 'arrow', 'secondary');
+          : '') + cta('navigate', errand ? 'Route here instead' : 'Start route', 'route')
+      : errand
+        ? cta('errandEnd', 'End errands', 'close', 'secondary')
+        : cta('errand', 'Errand run', 'flag', 'secondary') +
+          (p.route.length
+            ? cta('cancel', 'End route', 'close', 'secondary')
+            : cta('close', 'Keep driving', 'arrow', 'secondary'));
     return `<div class="section-title maphead"><div>${header('Solara Bay')}</div>
       <span>${app.split ? 'Driver ' + (this.player + 1) + ' · ' : ''}${p.visited.length} of 7 districts explored</span></div>
-      <p class="lede">${locked ? 'Finish reviewing your drive before starting a route.' : p.course >= 0 ? 'Choosing a new route ends this lesson.' : group && !pin ? 'Pick a destination and select “Meet here” to invite other drivers.' : pin && !enrolled ? 'Join the meeting route or choose your own destination.' : 'Pick a street or landmark to preview directions.'}</p>
+      <p class="lede">${errand ? 'Errand run · stop ' + (errand.at + 1) + ' of ' + errand.stops.length + '. Picking another route ends the run.' : locked ? 'Finish reviewing your drive before starting a route.' : p.course >= 0 ? 'Choosing a new route ends this lesson.' : group && !pin ? 'Pick a destination and select “Meet here” to invite other drivers.' : pin && !enrolled ? 'Join the meeting route or choose your own destination.' : 'Pick a street or landmark to preview directions.'}</p>
       ${
         pin
           ? `<div class="meetbar">${icon('flag', 21)}<div><b>${esc(pin.name)} · ${roads[pin.road].name}</b><small>${enrolled ? 'Following the meeting route' : 'Shared meeting point'}</small></div>
@@ -281,7 +316,7 @@ export class Menu {
       <section class="box">
         <div class="section-title"><h3>${icon('split', 22)}Split screen</h3>${app.split ? cta('solo', 'End split screen', 'close', 'secondary') : cta('split', 'Start two-player', 'play', 'primary')}</div>
         <div class="split-guide">
-          <div><b>Driver 1</b> ${key('B')} Belt · ${key('WASD')} Drive · ${key('Q')} ${key('E')} Signals</div>
+          <div><b>Driver 1</b> ${key(app.binds0.belt)} Belt · ${key(app.binds0.gas + app.binds0.steer.split(' ')[0] + app.binds0.brake + app.binds0.steer.split(' ')[1])} Drive · ${key(app.binds0.left)} ${key(app.binds0.right)} Signals</div>
           <div><b>Driver 2</b> ${key('↵')} Belt · ${key('↑←↓→')} Drive · ${key(',')} ${key('.')} Signals</div>
         </div>
         <p class="footnote">Two players, one keyboard. Starting split screen begins a new free drive.</p>
@@ -338,25 +373,50 @@ export class Menu {
     const split = this.app.split;
     return `<p class="lede">Buckle up, check for traffic, then press the gas. With turn assist on, signal at least 100 ft ahead. Slow before entering and the wheel follows your signal. Tap the same signal to cancel.</p>
       <div class="controlgrid ${split ? 'twos' : ''}">
-      ${split ? [0, 1].map((i) => '<div><h3>Driver ' + (i + 1) + '</h3>' + controls(i, true) + '</div>').join('') : controls(0)}
+      ${split ? [0, 1].map((i) => '<div><h3>Driver ' + (i + 1) + '</h3>' + controls(this.app.bindsOf(i), i, true) + '</div>').join('') : controls(this.app.binds0, 0)}
       </div>
-      <div class="hotkeys">${control(split ? '1 2' : 'M', split ? 'Driver maps' : 'Map')}${control('G', 'Lessons')}${control('V', 'Sound')}${control('H', 'Guide')}${control('Esc', 'Menu')}</div>
+      <div class="hotkeys">${control(split ? '1 2' : 'M', split ? 'Driver maps' : 'Map')}${control('G', 'Lessons')}${control('V', 'Sound')}${control('H', 'Guide')}${control('Esc', 'Menu')}${control('O', 'Photo mode')}</div>
+      <div class="section-title"><h3>${icon('gamepad', 20)} Controller</h3><span>${split ? 'First controller is Driver 1' : 'Xbox, PlayStation and most USB pads'}</span></div>
+      <div class="controlgrid pad">${[
+        ['RT', 'Accelerate (pressure sensitive)'],
+        ['LT', 'Brake (pressure sensitive)'],
+        ['L-stick', 'Steer'],
+        ['LB RB', 'Left / right signal'],
+        ['A', 'Buckle up · continue'],
+        ['X', 'Parking brake'],
+        ['Y', 'Change camera'],
+        ['▼', 'Drive / reverse at rest'],
+        ['▲', 'Low beams and wipers'],
+        ['R-stick', 'Look left / right / behind'],
+        ['L3', 'Photo mode'],
+        ['⧉', 'Map'],
+        ['☰', 'Menu'],
+      ]
+        .map((c) => control(...c))
+        .join('')}</div>
+      <p class="footnote">In menus, move with the D-pad, choose with A, switch tabs with LB / RB and close with B.</p>
       <p class="footnote">In lessons, make a full stop at each stop sign, then hold the look keys in order to check left, right and left again. ${split ? 'Use B or Enter to retry for the matching player.' : 'Arrow keys also drive. Press Enter to retry after a violation.'} Stop before shifting. To finish a lesson, signal right, slow down, stop in the green curbside box and set the parking brake.</p>
       <p class="footnote">The game teaches selected rules. It does not replace supervised driving practice or the California DMV handbook.</p>`;
   }
   quizView() {
-    const q = questions[this.quiz];
-    if (!q)
-      return `<section class="box"><div class="eyebrow">Quiz complete</div><h2>${this.correct} / ${questions.length} correct</h2><p class="lede">Review the road rules to practice anything you missed.</p>
+    const best = this.app.progress.data.quizBest,
+      n = questions.length;
+    const qi = this.order[this.quiz];
+    if (qi === undefined) {
+      const perfect = this.correct === n;
+      return `<section class="box"><div class="eyebrow">Quiz complete${this.correct >= best ? ' · Personal best' : ''}</div><h2>${this.correct} / ${n} correct</h2><p class="lede">${perfect ? 'A perfect score. You know these rules well.' : 'Review the road rules to practice anything you missed. Your best is ' + best + ' / ' + n + '.'}</p>
       <div class="actions">${cta('quizreset', 'Try again', 'reset')}${cta('sub', 'Read the rules', 'book', 'secondary', 'data-value="rules"')}</div></section>`;
-    const [text, choices, right, detail, i] = q,
+    }
+    const [text, options, answer, detail, i] = questions[qi],
+      order = this.choices[qi],
+      right = order.indexOf(answer),
       answered = this.answer !== -1;
     return `<div class="quiz">
-      <div class="section-title"><span>Question ${this.quiz + 1} of ${questions.length}</span><span>${this.correct} correct</span></div>
-      <div class="progress"><i style="width:${(100 * (this.quiz + (answered ? 1 : 0))) / questions.length}%"></i></div>
+      <div class="section-title"><span>Question ${this.quiz + 1} of ${n}${best ? ' · Best ' + best + ' / ' + n : ''}</span><span>${this.correct} correct</span></div>
+      <div class="progress"><i style="width:${(100 * (this.quiz + (answered ? 1 : 0))) / n}%"></i></div>
       <h3>${text}</h3>
-      ${choices.map((choice, j) => `<button data-do="answer" data-value="${j}" class="answer ${answered ? (right === j ? 'yes' : this.answer === j ? 'no' : '') : ''}" ${answered ? 'disabled' : ''}><b>${'ABC'[j]}</b> ${choice} ${answered && right === j ? icon('check') : ''}</button>`).join('')}
-      ${answered ? `<p class="explain"><strong>${this.answer === right ? 'Correct.' : 'Try to remember this.'}</strong> ${detail} ${source(i)}</p>${cta('next', this.quiz === questions.length - 1 ? 'See results' : 'Next question')}` : ''}</div>`;
+      ${order.map((k, j) => `<button data-do="answer" data-value="${j}" class="answer ${answered ? (right === j ? 'yes' : this.answer === j ? 'no' : '') : ''}" ${answered ? 'disabled' : ''}><b>${'ABC'[j]}</b> ${options[k]} ${answered && right === j ? icon('check') : ''}</button>`).join('')}
+      ${answered ? `<p class="explain"><strong>${this.answer === right ? 'Correct.' : 'Try to remember this.'}</strong> ${detail} ${source(i)}</p>${cta('next', this.quiz === n - 1 ? 'See results' : 'Next question')}` : ''}</div>`;
   }
   settings(p) {
     const a = this.app,
@@ -368,13 +428,33 @@ export class Menu {
         ${row('Steering assist', 'Centers your lane and steers through signaled turns.', 'assist', opts.assist)}
         ${row('Speed assist', 'Limits acceleration to the posted speed. Off during the final test.', 'limiter', opts.limiter)}
         ${a.room || a.state.players.some((p) => p.v > 0 || p.cross) ? '<div class="setting"><span><b>Weather · ' + (p.rain ? 'Rain' : 'Sunny') + '</b><small>' + (a.room ? 'The host selects weather before creating the room.' : 'Stop outside an intersection to change conditions.') + '</small></span></div>' : row('Rain practice', 'Manually switch on low beams and wipers. Allow more stopping distance.', 'rain', opts.rain)}
+        ${row('Ghost car', 'Race a see-through replay of your best run in each lesson.', 'ghost', opts.ghost)}
+        <div class="setting"><span><b>Time of day</b><small>Changes the look only, so it works in any room. Street lamps light up at night.</small></span>
+          <div class="segmented" role="radiogroup" aria-label="Time of day">${[
+            ['day', 'Day'],
+            ['dusk', 'Golden hour'],
+            ['night', 'Night'],
+          ]
+            .map(
+              ([v, label]) =>
+                `<button data-do="timeOfDay" data-value="${v}" role="radio" aria-checked="${opts.timeOfDay === v}" class="${opts.timeOfDay === v ? 'on' : ''}">${label}</button>`
+            )
+            .join('')}</div></div>
         ${row('Sound', 'Engine, indicators and feedback.', 'audio', a.sound.enabled)}
+        ${a.voice.supported ? row('Spoken directions', 'Reads turns and corrections aloud with your browser’s built-in voice.', 'voice', opts.voice) : ''}
         ${row('Performance mode', 'Lower resolution and shorter drawing distance.', 'quality', opts.low)}
         ${row('Touch controls', 'On-screen steering, pedals and signals for solo and online play.', 'touch', opts.touch)}
       </section>
+      <div class="section-title"><h3>Keyboard</h3><span>${a.split ? 'Driver 1 · driver 2 uses the arrow keys' : 'Choose a control, then press a key'}</span></div>
+      <div class="keybinds">${ACTIONS.map(
+        ([id, label]) =>
+          `<button class="keybind ${this.rebinding === id ? 'listening' : ''}" data-do="rebind" data-value="${id}" aria-pressed="${this.rebinding === id}"><span>${label}</span>${this.rebinding === id ? '<kbd class="wait">…</kbd>' : key(keyLabel(a.keymap[id]))}</button>`
+      ).join('')}</div>
+      <p class="footnote keynote" aria-live="polite">${esc(this.keyNote || 'Arrow keys and Space always work too. Menu keys such as M, G, H and Esc stay fixed.')}</p>
+      <div class="actions">${cta('keysReset', 'Reset keys', 'reset', 'secondary')}</div>
       <div class="section-title"><h3>Car color</h3><span>${a.split ? 'Driver 1' : 'Sunline coupe'}</span></div>
       <div class="swatches">${PRESETS.map((c, i) => `<button data-do="paint" data-value="${i}" class="${p.color === i ? 'picked' : ''}" style="background:${c}" aria-label="${['Gold', 'Red', 'Teal', 'Blue', 'Pearl', 'Lilac', 'Graphite', 'Rose'][i]} paint">${p.color === i ? icon('tick', 19) : ''}</button>`).join('')}</div>
-      <div class="actions">${cta('close', 'Back to the road', 'play')}${cta('camera', 'Camera · ' + ['Chase', 'Driver', 'High'][a.views[0].camera], 'camera', 'secondary')}</div>`;
+      <div class="actions">${cta('close', 'Back to the road', 'play')}${cta('camera', 'Camera · ' + ['Chase', 'Driver', 'High'][a.views[0].camera], 'camera', 'secondary')}${cta('photoOpen', 'Photo mode', 'camera', 'secondary')}</div>`;
   }
   special(cmd, value) {
     if (cmd === 'landmark') {
@@ -383,16 +463,16 @@ export class Menu {
       return true;
     }
     if (cmd === 'sub') this.sub = value;
-    else if (cmd === 'answer' && this.answer === -1) {
+    else if (cmd === 'answer' && this.answer === -1 && this.order[this.quiz] !== undefined) {
+      const qi = this.order[this.quiz];
       this.answer = Number(value);
-      if (questions[this.quiz][2] === this.answer) this.correct++;
-    } else if (cmd === 'next') {
+      if (this.choices[qi][this.answer] === questions[qi][2]) this.correct++;
+    } else if (cmd === 'next' && this.answer !== -1) {
       this.quiz++;
       this.answer = -1;
+      if (this.quiz === questions.length) this.app.progress.quiz(this.correct, questions.length);
     } else if (cmd === 'quizreset') {
-      this.quiz = 0;
-      this.answer = -1;
-      this.correct = 0;
+      this.newQuiz();
     } else return false;
     this.render();
     return true;

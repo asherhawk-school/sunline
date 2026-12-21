@@ -30,7 +30,7 @@ A room code lets anyone who knows it on the same host join. Use a nickname. A dr
 
 ## Controls
 
-| Action | Solo or driver 1 | Driver 2 |
+| Action | Solo or driver 1 (default keys) | Driver 2 |
 | --- | --- | --- |
 | Buckle up | B | Enter |
 | Accelerate / brake | W / S or Space | ↑ / ↓ |
@@ -44,8 +44,56 @@ A room code lets anyone who knows it on the same host join. Use a nickname. A dr
 | Low beams and wipers in rain | T | U |
 | Accept retry or finish | Enter or B | Enter |
 | Map | M solo, 1 in split screen | 2 |
+| Photo mode (Enter saves a picture) | O | O |
 
-**G** opens lessons, **H** opens the guide and its 18-question quiz, **V** toggles sound and **Esc** opens the menu. **Backspace** retries the current approach for the primary driver. In solo and network play, the arrow keys also work. Touch controls are available for solo and network play under **Settings**. Local split screen requires a keyboard.
+**G** opens lessons, **H** opens the guide and its 18-question quiz (shuffled on every attempt), **V** toggles sound and **Esc** opens the menu. **Backspace** retries the current approach for the primary driver. In solo and network play, the arrow keys also work. To change driver 1's keys, open **Settings → Keyboard**, choose a control and press the new key. Choosing a key that is already in use swaps the two controls. Menu keys, Space, the arrow keys and driver 2's keys stay fixed, and **Reset keys** restores the defaults. Touch controls are available for solo and network play under **Settings**. Local split screen uses one keyboard, two controllers or one of each.
+
+### Controller
+
+Plug in or pair any controller that your browser recognizes with the standard layout, such as Xbox, PlayStation or Switch Pro, and press a button. The on-screen hints switch to controller buttons. The triggers are pressure sensitive, so a light squeeze gives gentle throttle or braking. In split screen the first controller drives car 1 and the second drives car 2.
+
+| Action | Controller |
+| --- | --- |
+| Accelerate / brake | RT / LT (analog) |
+| Steer | Left stick or D-pad ← → |
+| Signal left / right | LB / RB |
+| Buckle up, retry or continue | A |
+| Set or release parking brake | X |
+| Change camera | Y |
+| Select reverse or drive while stopped | D-pad ↓ |
+| Low beams and wipers in rain | D-pad ↑ |
+| Look left / right / behind | Right stick ← / → / ↓ |
+| Map / menu | View / Menu |
+| Photo mode (A saves a picture) | Press the left stick (L3) |
+
+In menus, move with the D-pad or left stick, choose with **A**, switch tabs with **LB** / **RB** and close with **B**. Controllers with rumble give a short buzz for each correction. If a controller disconnects mid-drive, the game pauses.
+
+## Lessons and progress
+
+| Lesson | Where | Practice |
+| --- | --- | --- |
+| 1 · Coastal basics | Sunset Beach | Stops and right turns |
+| 2 · School run | Palm Village | Crosswalks and the 15 mph school limit |
+| 3 · Island crossing | Marina Keys | Bridge speed changes and yielding |
+| 4 · Harbor loop | Harbor Point | Yields, a right on red and a signaled left at a light |
+| 5 · Canyon climb | Canyon Hills | Hills and a run of ridge stop signs |
+| 6 · Downtown test | Downtown | Final assessment without speed assist |
+
+The **Lessons** tab also shows your lifetime miles, junctions, lessons finished and districts seen, plus eleven badges to earn. Badges cover a first lesson, a three-star drive, a lesson in the rain, a run of 20 clean junctions, all seven districts, 10 miles in total, a mile with friends, an errand run, a perfect quiz, passing the test and three stars everywhere. Progress stays in this browser. Best scores saved before the new lessons were added are kept.
+
+### Errand runs
+
+Choose **Errand run** on the Map or Lessons tab for a timed free drive to three random landmarks across town. Directions to each stop appear automatically, a chip under your score shows the current stop and the clock, and the game keeps your best time. Corrections still apply. Errand runs work solo, in split screen and in network rooms.
+
+### Ghost replay
+
+Your best run of each lesson is saved in this browser and comes back as a see-through car labeled **Best run** the next time you take that lesson. A run replaces the ghost when it scores higher, or scores the same in less time, and the report card says when a new ghost was saved. Turn it off with **Ghost car** in Settings.
+
+### Time of day, spoken directions and photo mode
+
+- **Time of day** in Settings picks **Day**, **Golden hour** or **Night**. Golden hour lowers the sun for a warm evening sky and long shadows. At night the sky fills with stars and a moon, about 470 street lamps light the road, and every car throws a headlight beam. It changes the look only, so you can use it in any room.
+- **Spoken directions** in Settings reads turns, signals and corrections aloud using your browser's built-in voice. Nothing leaves your device.
+- **Photo mode** hides the interface. Press **O** (or **L3** on a controller) to toggle it, and **Enter** (or **A**) to save a PNG of the current view. It closes on its own when a correction needs your attention.
 
 ## Practice on the road
 
@@ -55,7 +103,7 @@ A room code lets anyone who knows it on the same host join. Use a nickname. A dr
 - **School run.** Look for posted 15 mph streets. On the undivided road beside Palm School, both directions stop for the bus's flashing red lights. Wait for the flashers to stop and the crossing to clear.
 - **Parking.** On the final street of each lesson, signal right and slow below 10 mph. Parking assist lines you up with the green curbside box. Brake to zero inside it and set the parking brake. To leave after a lesson, release the brake, check for traffic and signal left.
 - **Rain.** Stop outside a junction and enable rain in Settings. Buckle up, switch on the low beams and wipers, and start slowing sooner. The game uses a practice target 5 mph below the posted limit and a four-second following gap in rain.
-- **Feedback.** Review the drive log in the menu. Lessons repeat a missed approach. The Downtown test disables speed assist and restarts after a mistake. A score of zero restarts a drive. The assisted steering and safety stops keep the exercise within the street network.
+- **Feedback.** Each finished lesson ends with a report card showing up to three stars, your score against your personal best, the drive time and any corrections, with buttons to retry, review the rules or go on to the next lesson. Three stars means no corrections. Review the drive log in the menu. Lessons repeat a missed approach. The Downtown test disables speed assist and restarts after a mistake. A score of zero restarts a drive. The assisted steering and safety stops keep the exercise within the street network.
 
 Sunline practices selected situations on two-way city streets. The 13 mph turn target, brief stop detection interval, scan inputs, rain targets, point values and retries are game mechanics. The game does not model every California law, road design or hazard. It does not assess real-world fitness to drive or replace the California Driver's Handbook, professional instruction or supervised practice.
 
@@ -90,12 +138,14 @@ npm start
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start Vite with live reload and room support |
-| `npm test` | Run simulation, map, collision clearance and live local WebSocket tests |
+| `npm test` | Run simulation, lesson, errand, controller, voice, progress, map, collision clearance and live local WebSocket tests |
 | `npm run build` | Make a single offline game in `dist/index.html` and refresh license notices |
 | `npm run serve` | Run an existing build on `HOST` and `PORT`, defaulting to 127.0.0.1 and 3000 |
 | `npm start` | Build, then serve the game and multiplayer rooms |
 | `npm run pages` | Rebuild and update `docs/index.html` |
 | `npm run package` | Update the static game and generate the standalone HTML and Mac launcher in `release/` |
+
+GitHub Actions runs `npm test` and `npm run build` on every pull request and push to `main`.
 
 ### Put it on GitHub
 
@@ -109,7 +159,7 @@ For solo and split screen, choose **Settings → Pages → Deploy from a branch*
 
 - `shared/world.js` defines the road graph, speed signs, grades, signal phases and route planning.
 - `shared/simulation.js` runs a fixed 60 Hz simulation for solo, local split screen and the room server. Automated tests finish every lesson in sun and rain using the normal vehicle controls.
-- `src/scene/` builds the original 3D vehicles, street markings, buildings, coastline, people, weather and driver view in Three.js. `src/audio.js` synthesizes sound locally.
-- `src/main.js`, `src/hud.js`, `src/menu.js` and `src/map.js` handle player input and the interface. `src/lessons.js` contains the handbook links and knowledge quiz.
+- `src/scene/` builds the original 3D vehicles, street markings, buildings, coastline, people, weather, night lighting and driver view in Three.js. `src/audio.js` synthesizes sound locally.
+- `src/main.js`, `src/hud.js`, `src/menu.js` and `src/map.js` handle player input and the interface. `src/gamepad.js` reads controllers and moves focus around menus. `src/progress.js` keeps lifetime stats and badges, `src/errands.js` runs errand routes, `src/voice.js` reads directions aloud, `src/ghost.js` records and replays best runs and `src/keys.js` handles remappable keys. `src/lessons.js` contains the handbook links and knowledge quiz.
 - `server.js` owns the room state. Clients send controls, and `src/network.js` interpolates snapshots sent 20 times per second. Opening a menu removes your car from active network traffic temporarily.
 - [Third-party notices](THIRD_PARTY_NOTICES.md) cover Three.js, ws and the bundled fonts.
