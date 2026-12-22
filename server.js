@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { WebSocket, WebSocketServer } from 'ws';
 import { Simulation, STEP, MAX_DRIVERS, validAction } from './shared/simulation.js';
-import { PRESETS, safeName } from './shared/world.js';
+import { PRESETS, safeName, safePlate } from './shared/world.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(rooms) {
@@ -128,6 +128,7 @@ export function createGameServer(html = readFileSync(new URL('./dist/index.html'
             ? m.color
             : PRESETS.findIndex((_, i) => !colors.has(i));
         const p = room.sim.add(pid, safeName(m.name), color);
+        p.plate = safePlate(m.plate);
         p.assist = m.assist !== false;
         p.limiter = m.limiter !== false;
         room.clients.set(pid, ws);

@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pickStops, newErrand, errandStep, STOPS } from '../src/errands.js';
-import { Simulation, STEP, plannedTurn, isFinal, scanNeeded, safeLimit, safeGap } from '../shared/simulation.js';
-import { landmarks, landmarkPin, edges, ENTRY, MPH, rng, dist, START } from '../shared/world.js';
+import { Simulation } from '../shared/simulation.js';
+import { landmarks, landmarkPin, rng, dist, START } from '../shared/world.js';
+import { drive } from './driver.js';
+import { edge, edges, ENTRY, position } from '../shared/world.js';
 
 test('errand stops are distinct landmarks away from the car', () => {
   for (let seed = 1; seed < 40; seed++) {
@@ -60,25 +62,8 @@ test('a full errand run completes in the simulation with normal controls', () =>
       s.step();
       continue;
     }
-    const e = edges[p.edge],
-      want = plannedTurn(p),
-      remaining = e.len - ENTRY - p.s;
-    if (!p.cross && want && !p.sig && remaining < 65 && !isFinal(p))
-      s.action(p.id, want > 0 ? 'right' : 'left');
-    let target = (safeLimit(false, e.limit) - 1) / MPH;
-    if (p.sig && remaining < 33) target = Math.min(target, 4);
-    if (p.cross) target = 4.2;
-    if (p.gap != null) target = Math.min(target, Math.max(0, (p.gap - 4) / (safeGap(false) + 0.4)));
-    if (!p.cross && p.block) target = Math.min(target, Math.sqrt(8 * Math.max(0, remaining - 1)));
     // Between stops, wait for the next directions before reaching a junction.
-    if (!p.route.length && remaining < 40) target = Math.min(target, Math.sqrt(8 * Math.max(0, remaining - 1)));
-    s.input(p.id, {
-      lookLeft: scanNeeded(p) && p.scan !== 1,
-      lookRight: scanNeeded(p) && p.scan === 1,
-      gas: p.v < target - 0.025 && !scanNeeded(p),
-      brake: p.v > target + 0.15 || target === 0,
-    });
-    s.step(STEP);
+    drive(s, p, { park: false, hold: !p.route.length });
   }
   assert.ok(done, 'the run finished');
   assert.deepEqual(arrived, names);
@@ -86,4 +71,26 @@ test('a full errand run completes in the simulation with normal controls', () =>
   assert.equal(done.corrections, p.errors);
   assert.equal(p.destination, null);
   assert.ok(landmarkPin(run.stops.at(-1)));
+});
+
+test('directions that arrive right before a junction do not make the first signal late', () => {
+  for (const [remaining, late] of [
+    [16, false],
+    [120, true],
+  ]) {
+    const s = new Simulation({ traffic: 0, sirens: false }),
+      p = s.add('p1'),
+      e = edge(50, 51);
+    s.action(p.id, 'belt');
+    const at = (left) => {
+      Object.assign(p, { edge: e.id, s: e.len - ENTRY - left });
+      Object.assign(p, position(e, p.s));
+    };
+    at(remaining);
+    s.action(p.id, 'destination', { road: edges[e.to.links.find((o) => o && o.d !== e.d && o.to !== e.from).id].road.id, s: 60 });
+    assert.ok(p.route.length, 'route set');
+    at(16);
+    s.action(p.id, 'right');
+    assert.equal(p.turnLate, late, remaining + ' m of notice');
+  }
 });

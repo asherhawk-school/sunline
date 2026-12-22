@@ -5,6 +5,7 @@ import { buildRoads } from './roads.js';
 import { buildTown } from './town.js';
 import { buildCoast } from './coast.js';
 import { schoolBus } from './bus.js';
+import { ambulance } from './ambulance.js';
 import { Cars } from './car.js';
 import { Weather } from './rain.js';
 import { Cabin } from './cabin.js';
@@ -62,6 +63,7 @@ export class WorldView {
     buildTown(this);
     buildCoast(this);
     this.updateBus = schoolBus(this);
+    this.updateAmbulance = ambulance(this);
     this.lamps = buildNight(this, this.glow);
     this.weather = new Weather(this);
     this.initModels();
@@ -213,11 +215,15 @@ export class WorldView {
   update(state, dt) {
     for (const tick of this.animate) tick(state.time);
     this.updateBus(state.bus);
+    this.updateAmbulance(state.siren, state.time);
     const seen = new Set();
     for (const p of [...state.players, ...state.bots]) {
       let c = this.vehicles.get(p.id);
       if (!c || c.userData.color !== p.color) {
-        if (c) this.scene.remove(c);
+        if (c) {
+          this.scene.remove(c);
+          this.cars.dispose(c);
+        }
         c = this.cars.create(p.color, p.bot ? 1 + (Number(p.id.slice(1)) % 2) : 0);
         this.vehicles.set(p.id, c);
       }
@@ -228,6 +234,7 @@ export class WorldView {
     for (const [id, c] of this.vehicles)
       if (!seen.has(id)) {
         this.scene.remove(c);
+        this.cars.dispose(c);
         this.vehicles.delete(id);
       }
     // The best-run ghost is drawn from data the game sets each frame.
@@ -278,6 +285,18 @@ export class WorldView {
       arms[0].rotation.x = legs[1].rotation.x = stride;
       arms[1].rotation.x = legs[0].rotation.x = -stride;
     }
+  }
+  // Where a car was last drawn in view `i`, in canvas pixels.
+  locate(p, i) {
+    const { width, height } = this.canvas,
+      y = ground(p.x, p.z) + 0.75;
+    const at = (side) => {
+      const v = new T.Vector3(p.x + side * Math.cos(p.h), y, p.z + side * Math.sin(p.h));
+      v.project(this.views[i].cam);
+      return [((v.x + 1) / 2) * width, ((1 - v.y) / 2) * height];
+    };
+    const [x, cy] = at(0);
+    return { x, y: cy, width: Math.abs(at(1)[0] - at(-1)[0]) };
   }
   render(state, views, dt) {
     this.frame++;

@@ -27,6 +27,7 @@ import {
   landmarkPin,
   dist,
 } from '../shared/world.js';
+import { drive } from './driver.js';
 
 function setup() {
   const s = new Simulation({ traffic: 0 });
@@ -510,8 +511,8 @@ test('all eight drivers can start together on every lesson without stacking cars
   }
 });
 
-// A closed-loop practice driver. It only uses public control inputs and must
-// satisfy traffic and stopping rules, complete turns and park on each route.
+// The practice driver must satisfy traffic and stopping rules, make way for
+// ambulances, complete turns and park on each route.
 for (const rain of [false, true])
   for (const c of COURSES)
     test('complete with traffic in ' + (rain ? 'rain' : 'sun') + ' — ' + c.name, () => {
@@ -520,29 +521,7 @@ for (const rain of [false, true])
       s.action(p.id, 'course', c.id);
       s.action(p.id, 'belt');
       if (rain) s.action(p.id, 'headlights');
-      for (let i = 0; i < 60 * 300 && !p.retry && !p.completed; i++) {
-        const e = edges[p.edge],
-          final = isFinal(p),
-          want = final ? 1 : plannedTurn(p);
-        const remaining = final ? parkingAt(e) - p.s : e.len - ENTRY - p.s;
-        if (!p.cross && want && !p.sig && remaining < 65) s.action(p.id, want > 0 ? 'right' : 'left');
-        let target = (safeLimit(rain, e.limit) - 1) / MPH;
-        if (final && remaining < 38) target = 3.4;
-        if (p.sig && !final && remaining < 33) target = Math.min(target, 4);
-        if (p.cross) target = 4.2;
-        if (p.gap != null) target = Math.min(target, Math.max(0, (p.gap - 4) / (safeGap(rain) + 0.4)));
-        if (p.bus) target = Math.min(target, Math.sqrt(8 * Math.max(0, p.bus.d - 1)));
-        if (!p.cross && (p.block || final))
-          target = Math.min(target, Math.sqrt((rain ? 6 : 8) * Math.max(0, remaining - 1)));
-        if (p.v === 0 && final && Math.abs(remaining) < 4) s.action(p.id, 'park');
-        s.input(p.id, {
-          lookLeft: scanNeeded(p) && p.scan !== 1,
-          lookRight: scanNeeded(p) && p.scan === 1,
-          gas: p.v < target - 0.025 && !scanNeeded(p),
-          brake: p.v > target + 0.15 || target === 0,
-        });
-        s.step();
-      }
+      for (let i = 0; i < 60 * 300 && !p.retry && !p.completed; i++) drive(s, p, { rain });
       assert.equal(p.retry, null);
       assert.equal(p.completed, true);
       assert.equal(p.score, 100);
@@ -550,6 +529,7 @@ for (const rain of [false, true])
       assert.equal(p.gear, 0);
       assert.equal(p.clean, c.path.length - 1);
       assert.ok(p.finishedAt > p.startedAt);
+      assert.equal(p.yields, c.sirens?.length ?? 0, 'made way for every ambulance');
     });
 
 test('a school bus goes amber, then red, and stops traffic from both directions', () => {

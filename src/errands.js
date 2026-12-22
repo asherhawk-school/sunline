@@ -17,8 +17,7 @@ export function pickStops(from, random = Math.random, count = STOPS) {
   }
   return pool.slice(0, count);
 }
-export function newErrand(p, time, random = Math.random) {
-  const stops = pickStops(p, random);
+export function newErrand(p, time, random = Math.random, stops = pickStops(p, random)) {
   return {
     stops,
     at: 0,
@@ -27,6 +26,7 @@ export function newErrand(p, time, random = Math.random) {
     since: time,
     startedAt: time,
     errors: p.errors,
+    legs: [], // corrections on each finished leg
     pin: landmarkPin(stops[0]),
     target: null,
   };
@@ -57,6 +57,7 @@ export function errandStep(run, p, time) {
   }
   if (p.course >= 0) return { type: 'abort', reason: 'A lesson started.' };
   if (p.destination) {
+    if (p.destination.road !== run.pin.road) return { type: 'abort', reason: 'You picked another route.' };
     // The route may be planned again after a missed turn. Follow the latest.
     run.target = { edge: p.destination.edge, s: p.destination.s };
     return null;
@@ -64,14 +65,16 @@ export function errandStep(run, p, time) {
   const t = run.target;
   if (!t || p.edge !== t.edge || Math.abs(p.s - t.s) > NEAR)
     return { type: 'abort', reason: 'The route was ended.' };
-  const name = stopName(run);
+  const name = stopName(run),
+    corrections = Math.max(0, p.errors - run.errors);
+  run.legs.push(Math.max(0, corrections - run.legs.reduce((a, b) => a + b, 0)));
   run.at++;
   if (run.at >= run.stops.length) {
     run.phase = 'done';
     return {
       type: 'done',
       seconds: time - run.startedAt,
-      corrections: Math.max(0, p.errors - run.errors),
+      corrections,
       name,
     };
   }

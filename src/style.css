@@ -1930,3 +1930,138 @@ body.shutter::after {
     animation: none;
   }
 }
+
+/* Daily drive */
+.daily {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid #ffda3447;
+  background: linear-gradient(105deg, #3a3520, #1d3044 62%);
+}
+.daily-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: #14202e;
+}
+.daily-text {
+  flex: 1;
+  min-width: 0;
+}
+.daily-text b {
+  display: block;
+  margin: 3px 0 2px;
+  font-size: 15.5px;
+  line-height: 1.35;
+}
+.daily-text b i {
+  font-style: normal;
+  color: var(--dim);
+}
+.daily .mapactions {
+  flex: none;
+}
+.daily-best {
+  margin-top: 4px;
+}
+.marks {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+.marks i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--mint);
+}
+.marks .m1 {
+  background: var(--gold);
+}
+.marks .m2 {
+  background: var(--bad);
+}
+.legs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.legs li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 15px;
+}
+.legs li + li {
+  border-top: 1px solid var(--line);
+}
+.legs b {
+  flex: 1;
+  font-size: 14px;
+}
+.sharetext {
+  margin: 14px 0 0;
+  padding: 13px 15px;
+  border-radius: 13px;
+  background: #0e1c2b;
+  font: 600 13.5px/1.55 Manrope, Arial, sans-serif;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+@media (max-width: 560px) {
+  .daily {
+    flex-wrap: wrap;
+  }
+  .daily .mapactions {
+    width: 100%;
+  }
+  .daily .mapactions button {
+    flex: 1;
+  }
+}
+
+/* Plates and the driver card */
+.drivercard {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  margin: 18px auto 0;
+  aspect-ratio: 1200 / 756;
+  border-radius: 4% / 6%;
+  box-shadow: 0 14px 34px #00000059;
+}
+.platefield {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+}
+.platefield label {
+  flex: 1;
+  max-width: 260px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e0e9f3;
+}
+.platepreview {
+  width: 112px;
+  height: 45px;
+  flex: none;
+}
+#plate {
+  text-transform: uppercase;
+}
+#plate::placeholder {
+  text-transform: none;
+}

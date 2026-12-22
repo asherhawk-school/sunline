@@ -108,6 +108,7 @@ export class RoomClient {
       bus: b.bus,
       rain: b.rain,
       pin: b.pin,
+      siren: b.siren && blend(b.siren, a.siren),
       players: b.players.map((q) =>
         blend(
           q,

@@ -87,7 +87,7 @@ test('lesson and quiz badges follow their rules and persist', () => {
   assert.equal(reloaded.data.lessons, 3);
   assert.equal(reloaded.data.quizBest, 18);
   assert.equal(reloaded.earned, 7);
-  assert.equal(BADGES.length, 11);
+  assert.equal(BADGES.length, 13);
 });
 
 test('corrupt or tampered saves fall back to safe values', () => {

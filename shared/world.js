@@ -328,6 +328,18 @@ export const COURSES = [
     skill: 'Hills & stop signs',
   },
   {
+    name: 'Siren response',
+    desc: 'Make way for an ambulance coming up behind you, then for one heading toward you.',
+    nodes: [40, 50, 51, 41, 42, 43],
+    start: 110,
+    skill: 'Emergency vehicles',
+    // An ambulance arrives on these legs of the route, counting from zero.
+    sirens: [
+      { leg: 1, from: 'behind' },
+      { leg: 3, from: 'ahead' },
+    ],
+  },
+  {
     name: 'Downtown test',
     desc: 'Complete the city route in one clean drive. Speed assist is off for this test.',
     nodes: [35, 34, 44, 54, 55, 45, 44, 43, 33],
@@ -353,6 +365,18 @@ export const safeName = (s) =>
         .trim()
         .slice(0, 14) || 'Driver'
     : 'Driver';
+// License plates hold up to seven letters, digits and single spaces.
+export const PLATE = 'SUNLINE';
+export const safePlate = (s) =>
+  typeof s === 'string'
+    ? s
+        .toUpperCase()
+        .replace(/[^A-Z0-9 ]/g, '')
+        .replace(/ +/g, ' ')
+        .trim()
+        .slice(0, 7)
+        .trim() || PLATE
+    : PLATE;
 
 // A pullout beside Palm School. The whole street is undivided.
 export const BUS_EDGE = edge(33, 32);

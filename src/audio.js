@@ -1,3 +1,10 @@
+// Where a siren is heard from, relative to the way the driver is facing.
+export function sirenFrom(siren, p) {
+  const x = siren.x - p.x,
+    z = siren.z - p.z,
+    d = Math.hypot(x, z);
+  return { d, side: d > 1 ? (x * Math.cos(p.h) + z * Math.sin(p.h)) / d : 0 };
+}
 // Synthesized locally. Audio is off until the player enables it.
 export class Sound {
   constructor() {
@@ -41,6 +48,42 @@ export class Sound {
     this.road.connect(master);
     road.start();
   }
+  // A rising and falling wail, louder and more to one side as it gets closer.
+  // `at` is { d, side }, with side from -1 (left) to 1 (right), or null.
+  siren(at) {
+    if (!this.ctx || (!at && !this.wail)) return;
+    if (!this.wail) {
+      const ctx = this.ctx,
+        osc = ctx.createOscillator(),
+        sweep = ctx.createOscillator(),
+        depth = ctx.createGain(),
+        tone = ctx.createBiquadFilter(),
+        gain = ctx.createGain(),
+        pan = ctx.createStereoPanner();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 930;
+      sweep.type = 'triangle';
+      sweep.frequency.value = 0.27;
+      depth.gain.value = 330;
+      tone.type = 'bandpass';
+      tone.frequency.value = 1050;
+      tone.Q.value = 0.9;
+      gain.gain.value = 0;
+      sweep.connect(depth);
+      depth.connect(osc.frequency);
+      osc.connect(tone);
+      tone.connect(gain);
+      gain.connect(pan);
+      pan.connect(this.master);
+      osc.start();
+      sweep.start();
+      this.wail = { gain, pan };
+    }
+    const t = this.ctx.currentTime;
+    const level = at && this.enabled ? 0.2 / (1 + (at.d / 34) ** 2) + (at.d < 220 ? 0.006 : 0) : 0;
+    this.wail.gain.gain.setTargetAtTime(level, t, 0.12);
+    if (at) this.wail.pan.pan.setTargetAtTime(at.side * 0.7, t, 0.12);
+  }
   toggle(on) {
     if (on) {
       try {
@@ -78,13 +121,15 @@ export class Sound {
       this.motor.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
       this.road.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
     }
+    this.siren(null);
   }
-  update(p, time, gas) {
+  update(p, time, gas, siren = null) {
     if (!this.enabled) return;
     if (!p.belt || p.gear === 0 || p.retry || p.completed) {
       this.hush();
       return;
     }
+    this.siren(siren ? sirenFrom(siren, p) : null);
     const t = this.ctx.currentTime,
       rpm = p.v < 5 ? 44 + p.v * 11 : p.v < 10 ? 58 + (p.v - 5) * 8 : 66 + (p.v - 10) * 6;
     for (const { osc, ratio } of this.voices)

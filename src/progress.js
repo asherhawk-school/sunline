@@ -1,9 +1,11 @@
 // Lifetime driving stats and badges. Stored only in this browser.
 import { COURSES, DISTRICTS } from '../shared/world.js';
+import { DAILY_STREAK } from './daily.js';
 
 const storageKey = 'sunline.progress.v1';
 export const STREAK = 20;
 export const TRIP_MILES = 10;
+export const SIRENS = 3;
 export const BADGES = [
   { id: 'permit', icon: 'school', name: 'Learner’s permit', desc: 'Finish your first lesson.' },
   { id: 'spotless', icon: 'shield', name: 'Spotless', desc: 'Earn three stars on a lesson.' },
@@ -18,6 +20,13 @@ export const BADGES = [
   { id: 'miles', icon: 'route', name: 'Road trip', desc: 'Drive ' + TRIP_MILES + ' miles in total.' },
   { id: 'friends', icon: 'group', name: 'Carpool', desc: 'Drive a mile with friends on screen or online.' },
   { id: 'errand', icon: 'flag', name: 'Errand runner', desc: 'Finish an errand run across town.' },
+  {
+    id: 'siren',
+    icon: 'siren',
+    name: 'Clear the way',
+    desc: 'Make way for ' + SIRENS + ' ambulances.',
+  },
+  { id: 'daily', icon: 'sun', name: 'Regular', desc: 'Finish the daily drive three days in a row.' },
   { id: 'scholar', icon: 'book', name: 'Road scholar', desc: 'Answer every quiz question correctly.' },
   { id: 'graduate', icon: 'trophy', name: 'Graduate', desc: 'Pass the Downtown test.' },
   { id: 'honor', icon: 'star', name: 'Honor roll', desc: 'Earn three stars on every lesson.' },
@@ -49,6 +58,7 @@ const blank = () => ({
   quizBest: 0,
   errands: 0,
   errandBest: 0,
+  sirens: 0,
   districts: [],
   badges: {},
 });
@@ -64,7 +74,7 @@ export class Progress {
     try {
       const raw = JSON.parse(storage?.getItem(storageKey));
       if (raw && typeof raw === 'object') {
-        for (const k of ['miles', 'junctions', 'lessons', 'friendMiles', 'quizBest', 'errands', 'errandBest'])
+        for (const k of ['miles', 'junctions', 'lessons', 'friendMiles', 'quizBest', 'errands', 'errandBest', 'sirens'])
           this.data[k] = count(raw[k]);
         if (Array.isArray(raw.districts))
           this.data.districts = raw.districts.filter((d) => DISTRICTS.includes(d));
@@ -117,10 +127,12 @@ export class Progress {
       return delta > 0 && delta <= most ? delta : 0;
     };
     const miles = step('miles', p.miles, 0.5),
-      cleared = step('clean', p.clean, 2);
-    if (miles || cleared) {
+      cleared = step('clean', p.clean, 2),
+      yields = step('yields', p.yields, 1);
+    if (miles || cleared || yields) {
       d.miles += miles;
       d.junctions += cleared;
+      d.sirens += yields;
       if (others) d.friendMiles += miles;
       this.save(false, time);
     }
@@ -132,6 +144,7 @@ export class Progress {
     if (d.districts.length >= DISTRICTS.length) this.unlock('explorer');
     if (d.miles >= TRIP_MILES) this.unlock('miles');
     if (d.friendMiles >= 1) this.unlock('friends');
+    if (d.sirens >= SIRENS) this.unlock('siren');
     if (p.streak >= STREAK) this.unlock('streak');
   }
   lesson(p, stars, bestStars) {
@@ -151,6 +164,10 @@ export class Progress {
     this.save(true);
     this.unlock('errand');
     return before;
+  }
+  // `streak` is how many days in a row the daily drive has been finished.
+  daily(streak) {
+    if (streak >= DAILY_STREAK) this.unlock('daily');
   }
   quiz(correct, total) {
     if (correct > this.data.quizBest) {

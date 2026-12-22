@@ -279,6 +279,12 @@ export function drawMap(canvas, p, state, mini = true) {
   for (const driver of others) {
     fillArrow(c, driver.x, driver.z, driver.h, PRESETS[driver.color], 8 / s, '#fff');
   }
+  const siren = state.siren;
+  if (siren && (!mini || dist(siren, p) < 230)) {
+    const on = Math.floor(state.time * 3) % 2;
+    circle(c, siren.x, siren.z, 11 / s, on ? '#ff3b3650' : '#ffffff30');
+    circle(c, siren.x, siren.z, 5.4 / s, on ? '#ff3b36' : '#ffffff', on ? '#ffffff' : '#ff3b36', 1.8 / s);
+  }
   circle(c, p.x, p.z, 16 / s, '#ffde403c', '#fff6b951', 1.4 / s);
   fillArrow(c, p.x, p.z, p.h, '#ffda2c', 11.3 / s);
   c.restore();

@@ -1,6 +1,7 @@
 import * as T from 'three';
-import { Builder, TAU, shade, shadowTexture } from './geometry.js';
-import { ground, PRESETS } from '../../shared/world.js';
+import { Builder, TAU, shade, shadowTexture, art, texture } from './geometry.js';
+import { drawPlate } from './art.js';
+import { ground, PRESETS, PLATE } from '../../shared/world.js';
 
 const tire = '#101422',
   rubber = '#191d28',
@@ -319,6 +320,28 @@ export class Cars {
     this.env.scene.add(car);
     return car;
   }
+  // Personal plates sit just in front of the standard one.
+  setPlate(car, text) {
+    const u = car.userData;
+    u.plate = text;
+    if (u.plateMesh) u.plateMesh.visible = text !== PLATE;
+    if (text === PLATE) return;
+    if (!u.plateMesh) {
+      this.plateShape ??= new T.PlaneGeometry(0.529, 0.205);
+      u.plateMesh = new T.Mesh(this.plateShape, new T.MeshLambertMaterial());
+      u.plateMesh.position.set(0, 0.489, 2.17);
+      u.body.add(u.plateMesh);
+    }
+    u.plateMesh.material.map?.dispose();
+    u.plateMesh.material.map = texture(art(256, 102, (c) => drawPlate(c, text)));
+    u.plateMesh.material.needsUpdate = true;
+  }
+  // Shared geometry and materials stay. Only the personal plate is unique.
+  dispose(car) {
+    const plate = car.userData.plateMesh;
+    plate?.material.map?.dispose();
+    plate?.material.dispose();
+  }
   // A see-through copy of a car for replaying a best run.
   ghost(color) {
     const car = this.create(color);
@@ -352,6 +375,7 @@ export class Cars {
   update(car, p, time, dt) {
     const { tires, body, br, le, ri, rev, head, beam } = car.userData;
     this.place(car, p.x, p.z, p.h);
+    if (!p.bot && p.plate && p.plate !== (car.userData.plate ?? PLATE)) this.setPlate(car, p.plate);
     beam.visible = this.env.timeOfDay === 'night' && !!p.headlights && !p.waiting;
     for (const t of tires) {
       t.rotation.order = 'YXZ';

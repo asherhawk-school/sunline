@@ -25,6 +25,7 @@ import {
   safeGap,
   rightOnRed,
 } from '../shared/simulation.js';
+import { madeWay, PULLED_OVER } from '../shared/siren.js';
 
 export const binds = [
   {
@@ -154,6 +155,22 @@ function signalIcon(c) {
     return '<span class="light-icon ' + c + '"><i></i><i></i><i></i></span>';
   return icon(c, 25);
 }
+// Steps for making way when a siren is approaching.
+function makeWay(p, r, stopD, signalAction, holdBrake) {
+  const title = p.siren.from === 'behind' ? 'Siren behind you' : 'Siren ahead';
+  if (p.cross || (!p.block && r < stopD + 4 && p.v > 2))
+    return ['siren', title, 'Clear the intersection first, then pull over to the right.', 'bad'];
+  if (madeWay(p)) return ['siren', 'Stay stopped', 'Wait until the ambulance has passed.', 'good'];
+  if (p.lat > PULLED_OVER) return ['siren', 'Stop at the right edge', holdBrake + '.', 'bad'];
+  if (p.pullOver)
+    return [
+      'siren',
+      title + ' · Ease right',
+      p.assist ? 'Roll forward gently, then stop at the right edge.' : 'Steer to the right edge and stop.',
+      'bad',
+    ];
+  return ['siren', title + ' · Pull over', signalAction(1) + ', then stop at the right edge.', 'bad'];
+}
 function coach(p, k, touchMode) {
   const e = edges[p.edge],
     r = e.len - p.s - ENTRY,
@@ -166,7 +183,7 @@ function coach(p, k, touchMode) {
   const next = edges[p.route?.[1]] ?? e.to.links[(e.d + 4 + (turn || 0)) % 4];
   const stopD = (p.v * p.v) / (p.rain ? 9.4 : 13.25),
     brakeNow = r <= stopD + p.v * 0.78 + 2;
-  const timely = e.len - p.s - TURN_AT - NOSE >= SIGNAL;
+  const timely = p.sigGrace || e.len - p.s - TURN_AT - NOSE >= SIGNAL;
   const signalAction = (side) =>
     touchMode
       ? 'Tap ' + tdesc(side) + ' signal'
@@ -178,6 +195,8 @@ function coach(p, k, touchMode) {
   if (p.rain && !p.headlights)
     return ['alert', 'Wet road', 'Switch on low beams and wipers before driving.', 'warn'];
   if (p.gear === 0) return ['park', 'Parking brake set', 'Use ' + k.park + ' to release it.', 'good'];
+  const tight = p.gap !== null && p.gap < Math.max(4, stopD + 2.3) && p.v > 1;
+  if (p.siren && !tight) return makeWay(p, r, stopD, signalAction, holdBrake);
   if (scanNeeded(p)) {
     const d = p.scan === 1 ? 'right' : 'left',
       btn = k.glance.split(' ')[p.scan % 2];
@@ -220,7 +239,7 @@ function coach(p, k, touchMode) {
       p.headway.toFixed(1) + ' s gap · Ease back to ' + safeGap(p.rain) + ' s.',
       'warn',
     ];
-  if (p.gap !== null && p.gap < Math.max(4, stopD + 2.3) && p.v > 1)
+  if (tight)
     return ['car', 'Brake for traffic', 'Leave space behind the vehicle ahead.', 'bad'];
   if (p.bus && p.bus.d < 56) {
     const { stage, d } = p.bus;
@@ -360,6 +379,13 @@ function coach(p, k, touchMode) {
         'Pedestrian crossing',
         at ? 'Wait until the person is clear.' : 'Stop before the line and let the person cross.',
         'warn',
+      ];
+    if (p.block === 'siren')
+      return [
+        'siren',
+        'Ambulance crossing',
+        at ? 'Wait until it has cleared the junction.' : 'Stop behind the line and let it through.',
+        'bad',
       ];
     return [
       'yield',
@@ -629,7 +655,7 @@ export class Hud {
     this.errandbar.hidden = !run;
     if (!run) return;
     const name = stopName(run);
-    this.errandbar.innerHTML = `${icon('flag', 16)}<span><small>Errand ${run.at + 1} of ${run.stops.length}</small><b>${escapeHTML(name)}</b></span><time>${clock(time - run.startedAt)}</time>`;
+    this.errandbar.innerHTML = `${icon(run.daily ? 'sun' : 'flag', 16)}<span><small>${run.daily ? 'Daily' : 'Errand'} ${run.at + 1} of ${run.stops.length}</small><b>${escapeHTML(name)}</b></span><time>${clock(time - run.startedAt)}</time>`;
   }
   useBinds(k) {
     if (this.k === k) return;

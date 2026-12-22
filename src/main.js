@@ -2,13 +2,15 @@ import './style.css';
 import './responsive.css';
 import { WorldView } from './scene/renderer.js';
 import { Simulation, STEP } from '../shared/simulation.js';
-import { PRESETS, COURSES, safeName } from '../shared/world.js';
+import { PRESETS, COURSES, PLATE, safeName, safePlate } from '../shared/world.js';
 import { Hud, toolbar, binds, starsFor, clock } from './hud.js';
 import { icon, logo, escapeHTML } from './icons.js';
-import { Menu, tabs } from './menu.js';
+import { Menu, tabs, tabHome } from './menu.js';
 import { Pads, padBinds, driveButtons, BUTTON, moveFocus } from './gamepad.js';
-import { Progress, lessonRecords } from './progress.js';
+import { Progress, BADGES, lessonRecords } from './progress.js';
 import { newErrand, errandStep, stopName } from './errands.js';
+import { DailyLog, dailyDrive, dayKey, dayName, skyName, shareText } from './daily.js';
+import { drawCard, rank } from './card.js';
 import { Voice } from './voice.js';
 import { Ghosts, Recorder, ghostAt } from './ghost.js';
 import { ACTIONS, keyLabel, loadKeys, rebind, bindsFor } from './keys.js';
@@ -25,9 +27,11 @@ function preferences() {
     timeOfDay: 'day',
     voice: false,
     ghost: true,
+    sirens: true,
     color: 0,
     touch: matchMedia('(pointer:coarse)').matches,
     name: 'Driver',
+    plate: PLATE,
     best: [],
     stars: [],
     order: COURSES.map((c) => c.name),
@@ -35,13 +39,14 @@ function preferences() {
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey));
     if (raw && typeof raw === 'object') {
-      for (const k of ['assist', 'limiter', 'low', 'touch', 'rain', 'voice', 'ghost'])
+      for (const k of ['assist', 'limiter', 'low', 'touch', 'rain', 'voice', 'ghost', 'sirens'])
         if (typeof raw[k] === 'boolean') base[k] = raw[k];
       // An earlier version stored golden hour as a plain switch.
       if (TIMES.includes(raw.timeOfDay)) base.timeOfDay = raw.timeOfDay;
       else if (raw.dusk === true) base.timeOfDay = 'dusk';
       if (PRESETS[raw.color] && Number.isInteger(raw.color)) base.color = raw.color;
       base.name = safeName(raw.name);
+      base.plate = safePlate(raw.plate);
       Object.assign(base, lessonRecords(raw));
       if (raw.keys && typeof raw.keys === 'object') base.keys = loadKeys(raw.keys);
     }
@@ -86,6 +91,7 @@ const stateOf = (sim) => ({
   bus: sim.bus,
   rain: sim.rain,
   pin: sim.pin,
+  siren: sim.siren,
 });
 
 class Sunline {
@@ -98,6 +104,8 @@ class Sunline {
     this.sound = new Sound();
     this.pads = new Pads();
     this.ghosts = new Ghosts();
+    this.dailies = new DailyLog();
+    this.daily = null;
     this.keymap = loadKeys(this.saved.keys);
     this.buildKeys();
     this.voice = new Voice();
@@ -113,7 +121,6 @@ class Sunline {
     this.scene = new WorldView(document.getElementById('game'));
     this.root = document.getElementById('hud');
     this.startLocal(false);
-    this.setQuality();
     this.events();
     this.previous = performance.now();
     this.drawTime = 0;
@@ -132,16 +139,22 @@ class Sunline {
   }
   setQuality() {
     this.scene.quality = this.saved.low ? 'low' : 'high';
-    this.scene.timeOfDay = this.saved.timeOfDay;
+    this.scene.timeOfDay = this.daily?.sky ?? this.saved.timeOfDay;
     this.scene.size();
   }
-  startLocal(split) {
+  // `daily` replaces the player's own weather, light and traffic for one drive.
+  startLocal(split, daily = null) {
     this.room?.leave();
     this.room = null;
     this.split = split;
-    this.sim = new Simulation({ rain: this.saved.rain });
+    this.daily = daily;
+    this.sim = new Simulation({
+      rain: daily ? daily.rain : this.saved.rain,
+      sirens: this.saved.sirens,
+      ...(daily && { seed: daily.seed }),
+    });
     const first = this.saved.color;
-    this.sim.add('p1', split ? 'Driver 1' : this.saved.name, first);
+    this.sim.add('p1', split ? 'Driver 1' : this.saved.name, first).plate = this.saved.plate;
     if (split) this.sim.add('p2', 'Driver 2', first === 3 ? 1 : 3);
     for (const p of this.sim.players.values()) {
       p.assist = this.saved.assist;
@@ -149,6 +162,7 @@ class Sunline {
     }
     this.state = stateOf(this.sim);
     this.resetViews();
+    this.setQuality();
   }
   resetViews() {
     this.resetKeys();
@@ -175,7 +189,14 @@ class Sunline {
     const q = (sel) => this.root.querySelector(sel);
     const p = this.person();
     if (!p) return;
-    const label = p.course >= 0 ? 'Lesson ' + (p.course + 1) : p.destination ? 'Route' : 'Free drive';
+    const label =
+      p.course >= 0
+        ? 'Lesson ' + (p.course + 1)
+        : this.views[0].errand?.daily
+          ? 'Daily drive'
+          : p.destination
+            ? 'Route'
+            : 'Free drive';
     if (q('.mode span').textContent !== label) q('.mode span').textContent = label;
     const room = this.room,
       online = !!room,
@@ -333,7 +354,7 @@ class Sunline {
       if (menu.busy) return;
       if (pressed(BUTTON.LB) || pressed(BUTTON.RB)) {
         const order = tabs.map(([t]) => t),
-          at = order.indexOf(menu.tab);
+          at = order.indexOf(tabHome[menu.tab] ?? menu.tab);
         const next = order[(at + (pressed(BUTTON.RB) ? 1 : order.length - 1)) % order.length];
         return menu.open(next, menu.player);
       }
@@ -430,6 +451,7 @@ class Sunline {
       await connection.join(code, {
         name,
         color: this.saved.color,
+        plate: this.saved.plate,
         assist: this.saved.assist,
         limiter: this.saved.limiter,
         rain: this.saved.rain,
@@ -442,9 +464,11 @@ class Sunline {
       this.room = connection;
       this.sim = null;
       this.split = false;
+      this.daily = null;
       this.menu.busy = false;
       this.state = connection.current;
       this.resetViews();
+      this.setQuality();
       this.menu.close();
       if (create) this.menu.open('multiplayer');
     } catch (e) {
@@ -475,7 +499,7 @@ class Sunline {
   command(cmd, i = 0, value) {
     const menu = this.menu;
     if (menu.busy && cmd !== 'close') return;
-    if (['pause', 'map', 'courses', 'guide', 'multiplayer', 'settings'].includes(cmd)) {
+    if (['pause', 'map', 'courses', 'guide', 'multiplayer', 'settings', 'daily', 'card'].includes(cmd)) {
       menu.open(cmd, i);
       return;
     }
@@ -488,6 +512,20 @@ class Sunline {
       if (cmd === 'errand') this.startErrand(who);
       else this.endErrand(who);
       menu.close();
+      return;
+    }
+    if (cmd === 'dailyStart') {
+      if (this.room) return;
+      menu.close();
+      this.startDaily();
+      return;
+    }
+    if (cmd === 'dailyCopy') {
+      this.copyDaily();
+      return;
+    }
+    if (cmd === 'cardSave') {
+      this.saveCard();
       return;
     }
     if (cmd === 'rules') {
@@ -517,6 +555,8 @@ class Sunline {
       return;
     }
     if (cmd === 'course' || cmd === 'drive') {
+      // A new drive returns to the player's own weather and light.
+      if (this.daily) this.startLocal(this.split);
       this.everyone(cmd, Number(value));
       menu.close();
       return;
@@ -531,7 +571,7 @@ class Sunline {
       else menu.close();
       return;
     }
-    if (cmd === 'rain' && !this.room) {
+    if (cmd === 'rain' && !this.room && !this.daily) {
       if (this.sim.setWeather(!this.saved.rain)) {
         this.saved.rain = this.sim.rain;
         this.state.rain = this.sim.rain;
@@ -561,9 +601,12 @@ class Sunline {
       menu.close();
       return this.setPhoto(true);
     }
-    if (['assist', 'limiter', 'quality', 'touch', 'paint', 'timeOfDay', 'voice', 'ghost'].includes(cmd)) {
+    if (['assist', 'limiter', 'quality', 'touch', 'paint', 'timeOfDay', 'voice', 'ghost', 'sirens'].includes(cmd)) {
       if (cmd === 'ghost') {
         this.saved.ghost = !this.saved.ghost;
+      } else if (cmd === 'sirens') {
+        this.saved.sirens = !this.saved.sirens;
+        if (this.sim) this.sim.sirens = this.saved.sirens;
       } else if (cmd === 'timeOfDay') {
         if (TIMES.includes(value)) this.saved.timeOfDay = value;
         this.setQuality();
@@ -823,20 +866,103 @@ class Sunline {
   // right after rendering.
   savePhoto() {
     this.snapPending = false;
-    const canvas = this.scene.canvas;
-    try {
-      const a = document.createElement('a');
-      a.href = canvas.toDataURL('image/png');
-      a.download = 'sunline-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
-      document.body.append(a);
-      a.click();
-      a.remove();
-    } catch {}
+    this.download(this.scene.canvas, 'sunline-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-'));
     document.body.classList.remove('shutter');
     void document.body.offsetWidth;
     document.body.classList.add('shutter');
     this.sound.tone(1600, 0.04, 0.12);
     this.sound.tone(900, 0.06, 0.1, 0.05);
+  }
+  download(canvas, name) {
+    try {
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = name + '.png';
+      document.body.append(a);
+      a.click();
+      a.remove();
+    } catch {}
+  }
+  setPlate(text) {
+    this.saved.plate = safePlate(text);
+    this.save();
+    this.send('plate', 0, this.saved.plate);
+    if (this.room) this.person().plate = this.saved.plate;
+    this.redraw = true;
+  }
+  setName(text) {
+    this.saved.name = safeName(text);
+    this.save();
+    // Rooms keep the name a driver joined with.
+    if (!this.room && !this.split) this.person().name = this.saved.name;
+  }
+  // A picture of the driver's car, taken from behind. The WebGL buffer is only
+  // readable right after drawing, so copy it before returning.
+  carPhoto() {
+    const p = this.person(),
+      light = this.scene.timeOfDay;
+    this.scene.timeOfDay = light === 'night' ? 'dusk' : light;
+    this.scene.render(this.state, [{ p, camera: 0, look: 0 }], 0);
+    this.scene.timeOfDay = light;
+    const from = this.scene.canvas,
+      copy = document.createElement('canvas');
+    copy.width = from.width;
+    copy.height = from.height;
+    copy.getContext('2d').drawImage(from, 0, 0);
+    this.redraw = true;
+    return { photo: copy, car: this.scene.locate(p, 0) };
+  }
+  paintCard(canvas) {
+    const { best, stars } = this.saved,
+      d = this.progress.data,
+      lessons = best.filter((n) => n).length,
+      total = stars.reduce((a, n) => a + (n || 0), 0),
+      most = COURSES.length * 3;
+    drawCard(
+      canvas,
+      {
+        name: this.saved.name,
+        plate: this.saved.plate,
+        issued: dayName(dayKey()) + ', ' + new Date().getFullYear(),
+        rank: rank({ lessons, passed: COURSES.some((c, i) => c.exam && best[i]), stars: total, most }),
+        stats: [
+          [d.miles.toFixed(1) + ' mi', 'Driven'],
+          [lessons + ' / ' + COURSES.length, 'Lessons'],
+          [total + ' / ' + most, 'Stars'],
+          [this.progress.earned + ' / ' + BADGES.length, 'Badges'],
+          [this.dailies.best + (this.dailies.best === 1 ? ' day' : ' days'), 'Best daily streak'],
+        ],
+      },
+      this.cardPhoto
+    );
+  }
+  saveCard() {
+    const canvas = this.menu.el.querySelector('.drivercard');
+    if (canvas) this.download(canvas, 'sunline-driver-card');
+  }
+  startDaily() {
+    const daily = dailyDrive(dayKey());
+    this.startLocal(false, daily);
+    const v = this.views[0];
+    v.errand = newErrand(v.p, this.state.time, Math.random, daily.stops);
+    v.errand.daily = daily;
+    this.notice({
+      icon: 'sun',
+      label: 'Daily drive · ' + dayName(daily.key),
+      name: 'First stop · ' + stopName(v.errand),
+      desc: skyName[daily.sky] + (daily.rain ? ' in the rain' : '') + '. Clean driving counts before speed.',
+    });
+  }
+  async copyDaily() {
+    const text = this.menu.dailyText(),
+      hint = this.menu.el.querySelector('#dailyhint');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (hint) hint.textContent = 'Result copied.';
+    } catch {
+      if (hint) hint.textContent = 'Select the text above to copy it.';
+    }
   }
   startErrand(i) {
     const p = this.person(i),
@@ -864,8 +990,23 @@ class Sunline {
       this.sound.tone(784, 0.16, 0.12);
       this.sound.tone(1046, 0.2, 0.1, 0.09);
     } else if (ev.type === 'abort') {
+      const daily = v.errand.daily;
       v.errand = null;
-      this.notice({ icon: 'alert', label: 'Errand run ended', name: ev.reason, desc: 'Start another from the map.', sad: true });
+      this.notice({
+        icon: 'alert',
+        label: daily ? 'Daily drive ended' : 'Errand run ended',
+        name: ev.reason,
+        desc: daily ? 'Start it again from Lessons.' : 'Start another from the map.',
+        sad: true,
+      });
+    } else if (ev.type === 'done' && v.errand.daily) {
+      const { daily, legs } = v.errand;
+      v.errand = null;
+      const result = this.dailies.finish(daily.key, ev.seconds, legs);
+      this.menu.dailyResult = { drive: daily, ...result };
+      this.sound.chime();
+      this.menu.open('daily', i);
+      this.progress.daily(this.dailies.streakOn(daily.key));
     } else if (ev.type === 'done') {
       const count = v.errand.stops.length;
       v.errand = null;
@@ -950,6 +1091,7 @@ class Sunline {
         this.acc -= STEP;
       }
       this.state.time = this.sim.time;
+      this.state.siren = this.sim.siren;
     }
     for (const [i, v] of this.views.entries()) {
       const p = (v.p = this.person(i)),
@@ -976,7 +1118,7 @@ class Sunline {
       if (v.p) v.hud.update(v.p, this.state, v, this.saved.touch && !this.split);
     this.updateButtons();
     if (this.person() && !this.paused)
-      this.sound.update(this.person(), this.state.time, this.inputs(0).gas);
+      this.sound.update(this.person(), this.state.time, this.inputs(0).gas, this.state.siren);
     requestAnimationFrame(this.frame);
   }
 }

@@ -26,7 +26,7 @@ Everyone opens the game on the **same running Sunline server**. The downloaded H
 4. Choose **Drive together** to leave the room menu. Share a meeting point from the map or drive independently. Drivers see the same traffic, pedestrians, signals, bus and weather. Each driver controls their own lessons.
 5. Keep the host process running. Press **Control+C** in its terminal to end the server. Rooms disappear once their last driver leaves. Leaving in the browser does not shut down the server.
 
-A room code lets anyone who knows it on the same host join. Use a nickname. A driver's name, movement, score, route and recent practice events are visible to other clients in that room. The game server keeps rooms in memory. The browser saves preferences and best lesson scores locally when storage is available. There are no accounts or trackers in the game.
+A room code lets anyone who knows it on the same host join. Use a nickname. A driver's name, plate, movement, score, route and recent practice events are visible to other clients in that room. The game server keeps rooms in memory. The browser saves preferences and best lesson scores locally when storage is available. There are no accounts or trackers in the game.
 
 ## Controls
 
@@ -46,7 +46,7 @@ A room code lets anyone who knows it on the same host join. Use a nickname. A dr
 | Map | M solo, 1 in split screen | 2 |
 | Photo mode (Enter saves a picture) | O | O |
 
-**G** opens lessons, **H** opens the guide and its 18-question quiz (shuffled on every attempt), **V** toggles sound and **Esc** opens the menu. **Backspace** retries the current approach for the primary driver. In solo and network play, the arrow keys also work. To change driver 1's keys, open **Settings → Keyboard**, choose a control and press the new key. Choosing a key that is already in use swaps the two controls. Menu keys, Space, the arrow keys and driver 2's keys stay fixed, and **Reset keys** restores the defaults. Touch controls are available for solo and network play under **Settings**. Local split screen uses one keyboard, two controllers or one of each.
+**G** opens lessons, **H** opens the guide and its 19-question quiz (shuffled on every attempt), **V** toggles sound and **Esc** opens the menu. **Backspace** retries the current approach for the primary driver. In solo and network play, the arrow keys also work. To change driver 1's keys, open **Settings → Keyboard**, choose a control and press the new key. Choosing a key that is already in use swaps the two controls. Menu keys, Space, the arrow keys and driver 2's keys stay fixed, and **Reset keys** restores the defaults. Touch controls are available for solo and network play under **Settings**. Local split screen uses one keyboard, two controllers or one of each.
 
 ### Controller
 
@@ -77,9 +77,22 @@ In menus, move with the D-pad or left stick, choose with **A**, switch tabs with
 | 3 · Island crossing | Marina Keys | Bridge speed changes and yielding |
 | 4 · Harbor loop | Harbor Point | Yields, a right on red and a signaled left at a light |
 | 5 · Canyon climb | Canyon Hills | Hills and a run of ridge stop signs |
-| 6 · Downtown test | Downtown | Final assessment without speed assist |
+| 6 · Siren response | Vista Heights | Making way for an ambulance from behind and from ahead |
+| 7 · Downtown test | Downtown | Final assessment without speed assist |
 
-The **Lessons** tab also shows your lifetime miles, junctions, lessons finished and districts seen, plus eleven badges to earn. Badges cover a first lesson, a three-star drive, a lesson in the rain, a run of 20 clean junctions, all seven districts, 10 miles in total, a mile with friends, an errand run, a perfect quiz, passing the test and three stars everywhere. Progress stays in this browser. Best scores saved before the new lessons were added are kept.
+The **Lessons** tab also shows your lifetime miles, junctions, lessons finished and districts seen, plus thirteen badges to earn. Badges cover a first lesson, a three-star drive, a lesson in the rain, a run of 20 clean junctions, all seven districts, 10 miles in total, a mile with friends, an errand run, making way for three ambulances, a three-day streak of daily drives, a perfect quiz, passing the test and three stars everywhere. Progress stays in this browser. Best scores saved before the new lessons were added are kept.
+
+### Daily drive
+
+The card at the top of the **Lessons** tab starts the drive of the day: three landmarks with set weather and light, chosen from the date. Everyone with the same version of the game gets the same drive, and a new one starts at midnight on your device. Corrections count first and time only breaks ties, so a clean run always beats a fast one. Drive it as often as you like, build a streak by finishing one each day, and use **Copy result** to share a short text summary. It is a solo drive, and your own weather and light settings return with your next drive.
+
+### Emergency vehicles
+
+Now and then an ambulance with its siren on comes through town. Traffic pulls over for it, and so should you: clear any intersection first, signal right, ease to the right edge and stop until it has passed. On a free drive, stopping in the lane earns advice and driving on costs points. The **Siren response** lesson practices both directions. Turn the visits off for solo and split-screen free drives with **Emergency vehicles** in Settings. They always appear in that lesson and in network rooms.
+
+### License plate and driver card
+
+Choose up to seven letters, digits and spaces for your plate under **Settings → Car color and plate**. Other drivers in a room see it too. **View driver card** at the bottom of the Lessons tab draws a souvenir with your car, plate, stats and standing, and **Save picture** downloads it as a PNG. It is a game souvenir, not a license or a form of ID.
 
 ### Errand runs
 
@@ -101,6 +114,7 @@ Your best run of each lesson is saved in this browser and comes back as a see-th
 - **Stopping.** Hold the brake until the car is stationary behind the white line. In lessons, hold the look controls in order to check left, right and left again at stop signs. Wait for people crossing and traffic that has priority. If a safety intervention stops you, lift off the accelerator and then reapply it when safe.
 - **Lights.** Some intersections prohibit turning on red. At other circular reds you may wait for green or practice a signaled right after a complete stop, the three view checks and yielding. A green light never overrides a blocked exit or someone crossing.
 - **School run.** Look for posted 15 mph streets. On the undivided road beside Palm School, both directions stop for the bus's flashing red lights. Wait for the flashers to stop and the crossing to clear.
+- **Sirens.** Drive to the right edge and stop for an emergency vehicle using its siren and lights, whichever way it is coming from. If you are in an intersection, continue through it first.
 - **Parking.** On the final street of each lesson, signal right and slow below 10 mph. Parking assist lines you up with the green curbside box. Brake to zero inside it and set the parking brake. To leave after a lesson, release the brake, check for traffic and signal left.
 - **Rain.** Stop outside a junction and enable rain in Settings. Buckle up, switch on the low beams and wipers, and start slowing sooner. The game uses a practice target 5 mph below the posted limit and a four-second following gap in rain.
 - **Feedback.** Each finished lesson ends with a report card showing up to three stars, your score against your personal best, the drive time and any corrections, with buttons to retry, review the rules or go on to the next lesson. Three stars means no corrections. Review the drive log in the menu. Lessons repeat a missed approach. The Downtown test disables speed assist and restarts after a mistake. A score of zero restarts a drive. The assisted steering and safety stops keep the exercise within the street network.
@@ -109,7 +123,7 @@ Sunline practices selected situations on two-way city streets. The 13 mph turn t
 
 ### California DMV references
 
-The in-game guide links each topic to the corresponding handbook section. For traffic controls and priority, read [Laws and Rules of the Road](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/laws-and-rules-of-the-road/). The [continuation on sharing the road](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/laws-and-rules-of-the-road-cont1/) covers schools, school buses and safe speeds.
+The in-game guide links each topic to the corresponding handbook section. For traffic controls and priority, read [Laws and Rules of the Road](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/laws-and-rules-of-the-road/). The [continuation on sharing the road](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/laws-and-rules-of-the-road-cont1/) covers schools, school buses, emergency vehicles and safe speeds.
 
 Check [Introduction to Driving](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/introduction-to-driving/) for signals and lights, [Navigating the Roads](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/navigating-the-roads/) for turns, and [the parking section](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/navigating-the-roads-cont1/) for curbs. [Safe Driving](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/safe-driving/) covers following distance and weather. Its [occupant safety section](https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/safe-driving-cont1/) covers restraints.
 
@@ -158,8 +172,8 @@ For solo and split screen, choose **Settings → Pages → Deploy from a branch*
 ## How the game fits together
 
 - `shared/world.js` defines the road graph, speed signs, grades, signal phases and route planning.
-- `shared/simulation.js` runs a fixed 60 Hz simulation for solo, local split screen and the room server. Automated tests finish every lesson in sun and rain using the normal vehicle controls.
+- `shared/simulation.js` runs a fixed 60 Hz simulation for solo, local split screen and the room server, and `shared/siren.js` drives the ambulance and decides who has to make way. Automated tests finish every lesson in sun and rain using the normal vehicle controls.
 - `src/scene/` builds the original 3D vehicles, street markings, buildings, coastline, people, weather, night lighting and driver view in Three.js. `src/audio.js` synthesizes sound locally.
-- `src/main.js`, `src/hud.js`, `src/menu.js` and `src/map.js` handle player input and the interface. `src/gamepad.js` reads controllers and moves focus around menus. `src/progress.js` keeps lifetime stats and badges, `src/errands.js` runs errand routes, `src/voice.js` reads directions aloud, `src/ghost.js` records and replays best runs and `src/keys.js` handles remappable keys. `src/lessons.js` contains the handbook links and knowledge quiz.
+- `src/main.js`, `src/hud.js`, `src/menu.js` and `src/map.js` handle player input and the interface. `src/gamepad.js` reads controllers and moves focus around menus. `src/progress.js` keeps lifetime stats and badges, `src/errands.js` runs errand routes, `src/daily.js` picks the daily drive and keeps its streak, `src/card.js` draws the driver card, `src/voice.js` reads directions aloud, `src/ghost.js` records and replays best runs and `src/keys.js` handles remappable keys. `src/lessons.js` contains the handbook links and knowledge quiz.
 - `server.js` owns the room state. Clients send controls, and `src/network.js` interpolates snapshots sent 20 times per second. Opening a menu removes your car from active network traffic temporarily.
 - [Third-party notices](THIRD_PARTY_NOTICES.md) cover Three.js, ws and the bundled fonts.

@@ -11,12 +11,15 @@ import {
   landmarkPin,
   makeTurn,
   ENTRY,
+  PLATE,
 } from '../shared/world.js';
 import { parkingAt } from '../shared/simulation.js';
 import { rules, questions, sources } from './lessons.js';
 import { BADGES } from './progress.js';
 import { clock } from './hud.js';
 import { ACTIONS, keyLabel } from './keys.js';
+import { dailyDrive, dayKey, dayName, skyName, shareText } from './daily.js';
+import { drawPlate } from './scene/art.js';
 
 // Fisher–Yates. Each attempt asks the questions, and their choices, in a new order.
 function shuffled(n) {
@@ -36,6 +39,8 @@ export const tabs = [
   ['guide', 'book', 'Guide'],
   ['settings', 'settings', 'Settings'],
 ];
+// Pages without their own tab, and the tab they belong to.
+export const tabHome = { daily: 'courses', card: 'courses' };
 const cta = (id, label, symbol = 'arrow', klass = 'primary', attr = '') =>
   `<button data-do="${id}" class="${klass}" ${attr}>${symbol ? icon(symbol, 19) : ''}${label}</button>`;
 const header = (title, desc = '') =>
@@ -46,6 +51,11 @@ const control = (str, txt) =>
   '</div><span>' +
   txt +
   '</span></div>';
+const marks = (legs) =>
+  '<span class="marks" aria-hidden="true">' +
+  legs.map((n) => '<i class="m' + Math.min(n, 2) + '"></i>').join('') +
+  '</span>';
+const fixes = (n) => (n ? n + ' correction' + (n === 1 ? '' : 's') : 'no corrections');
 const stat = (val, desc) => `<div class="stat"><b>${val}</b><small>${desc}</small></div>`;
 const source = (i) =>
   i === null
@@ -87,6 +97,7 @@ export class Menu {
     this.selected = null;
     this.suggestedCode = '';
     this.listKey = '';
+    this.dailyResult = null;
   }
   newQuiz() {
     this.quiz = 0;
@@ -101,6 +112,7 @@ export class Menu {
     this.player = Number(i) || 0;
     this.selected = null;
     this.tab = tab;
+    if (tab === 'card') this.app.cardPhoto = this.app.carPhoto();
     this.error = '';
     this.listKey = '';
     if (tab === 'guide') this.sub = 'controls';
@@ -114,6 +126,7 @@ export class Menu {
       this.busy = false;
     }
     this.tab = '';
+    this.dailyResult = null;
     this.rebinding = null;
     this.el.innerHTML = '';
     this.app.pause(false);
@@ -127,7 +140,7 @@ export class Menu {
     this.el.innerHTML = `<div class="shade" data-do="close"></div>
       <div class="dialog ${this.tab === 'map' ? 'mapdialog' : ''}" role="dialog" aria-modal="true" aria-label="Sunline menu">
         <div class="tabbar">
-          ${tabs.map(([tab, ic, name]) => `<button class="tab ${this.tab === tab ? 'active' : ''}" title="${name}" aria-label="${name}" data-do="${tab}">${icon(ic, 18)}<span>${name}</span></button>`).join('')}
+          ${tabs.map(([tab, ic, name]) => `<button class="tab ${(tabHome[this.tab] ?? this.tab) === tab ? 'active' : ''}" title="${name}" aria-label="${name}" data-do="${tab}">${icon(ic, 18)}<span>${name}</span></button>`).join('')}
           <button class="x" title="Resume (Esc)" data-do="close" aria-label="Close menu">${icon('close', 21)}</button>
         </div>
         <div class="scroll"><main>${main}</main></div>
@@ -142,6 +155,7 @@ export class Menu {
       }
     });
     this.updateRoster(true);
+    this.cardFields();
     if (this.tab === 'multiplayer') {
       const code = this.el.querySelector('#roomcode');
       code?.addEventListener('input', () => {
@@ -154,6 +168,28 @@ export class Menu {
         if (e.key === 'Enter') this.app.command('join');
       });
     }
+  }
+  // Name and plate boxes update the car, preview and card while typing.
+  cardFields() {
+    const q = (sel) => this.el.querySelector(sel),
+      plate = q('#plate'),
+      name = q('#cardname'),
+      sheet = q('.drivercard'),
+      preview = q('.platepreview');
+    const paint = () => {
+      if (preview) drawPlate(preview.getContext('2d'), this.app.saved.plate);
+      if (sheet) this.app.paintCard(sheet);
+    };
+    plate?.addEventListener('input', () => {
+      plate.value = plate.value.toUpperCase().replace(/[^A-Z0-9 ]/g, '');
+      this.app.setPlate(plate.value);
+      paint();
+    });
+    name?.addEventListener('input', () => {
+      this.app.setName(name.value);
+      paint();
+    });
+    paint();
   }
   updateMap() {
     if (this.tab !== 'map') return;
@@ -217,6 +253,7 @@ export class Menu {
   courses(p) {
     const app = this.app;
     return `${header('Driving school', 'Practice stops, turns and parking. Correct mistakes by repeating the approach. A mistake on the final test restarts that drive.')}
+      ${this.dailyCard()}
       <div class="courses">${COURSES.map((c, i) => {
         const m = app.saved.best[i],
           last = edges[c.path.at(-1)];
@@ -227,7 +264,7 @@ export class Menu {
           length += turn.len - 2 * ENTRY + (e === last ? parkingAt(e) : e.len);
         }
         const miles = length / 1609.344;
-        return `<button data-do="course" data-value="${i}" class="course" style="--accent:${c.exam ? '#c69fff' : ['#63ebbe', '#ffcf56', '#71caff', '#ff9d7a', '#9be56f'][i % 5]}">
+        return `<button data-do="course" data-value="${i}" class="course" style="--accent:${c.exam ? '#c69fff' : ['#63ebbe', '#ffcf56', '#71caff', '#ff9d7a', '#9be56f', '#ff8585'][i % 6]}">
           <div class="course-head"><span>0${i + 1}</span><small>${c.skill}</small>${icon(m ? 'trophy' : 'arrow', 19)}</div>
           <b>${c.name}</b>
           <p>${c.desc}</p>
@@ -240,6 +277,60 @@ export class Menu {
       <p class="footnote">Choosing a new drive starts a fresh score. Use the map to navigate without a test. An errand run times a drive to three random landmarks${app.progress.data.errandBest ? ' · Best ' + clock(app.progress.data.errandBest) : ''}.</p>
       ${this.progressView()}`;
   }
+  dailyCard() {
+    const app = this.app,
+      key = dayKey(),
+      drive = dailyDrive(key),
+      mine = app.dailies.get(key),
+      streak = app.dailies.streakOn(key);
+    return `<section class="daily">
+        <span class="daily-icon">${icon('sun', 26)}</span>
+        <div class="daily-text"><div class="eyebrow">Daily drive · ${dayName(key)}</div>
+          <b>${drive.stops.map((n) => landmarks[n].name).join(' <i>→</i> ')}</b>
+          <small>${skyName[drive.sky]} · ${drive.rain ? 'Rain' : 'Dry'}${streak ? ' · ' + streak + '-day streak' : ''}</small>
+          ${mine ? `<small class="daily-best">${marks(mine.legs)} Best ${clock(mine.seconds)} · ${fixes(mine.corrections)}</small>` : ''}</div>
+        <div class="mapactions">${app.room ? '<small>Leave the room to play it.</small>' : (mine ? cta('daily', 'Result', '', 'secondary') : '') + cta('dailyStart', mine ? 'Drive again' : 'Start', 'play')}</div>
+      </section>`;
+  }
+  // The result just driven, or the best one from today.
+  dailyView() {
+    if (this.dailyResult) return this.dailyResult;
+    const drive = dailyDrive(dayKey()),
+      best = this.app.dailies.get(drive.key);
+    return best && { drive, ...best };
+  }
+  dailyText() {
+    const r = this.dailyView();
+    return r && shareText(r.drive, r, this.app.dailies.streakOn(r.drive.key), clock(r.seconds));
+  }
+  daily() {
+    const r = this.dailyView(),
+      log = this.app.dailies;
+    if (!r) return header('Daily drive', 'Finish today’s drive to see your result.') + this.dailyCard();
+    const streak = log.streakOn(r.drive.key),
+      best = log.get(r.drive.key);
+    const note = !this.dailyResult
+      ? 'Your best run today.'
+      : !r.before
+        ? 'First finish today. Drive it again to beat this.'
+        : r.record
+          ? 'New best. Before: ' + clock(r.before.seconds) + ' with ' + fixes(r.before.corrections) + '.'
+          : 'Your best today is ' + clock(best.seconds) + ' with ' + fixes(best.corrections) + '.';
+    return `${header('Daily drive · ' + dayName(r.drive.key), note)}
+      <div class="stats">${stat(clock(r.seconds), 'Time')}${stat(r.corrections, 'Corrections')}${stat(streak, streak === 1 ? 'Day in a row' : 'Days in a row')}${stat(log.best, 'Best streak')}</div>
+      <ol class="legs">${r.legs.map((n, i) => `<li>${marks([n])}<b>${landmarks[r.drive.stops[i]].name}</b><small>${n ? fixes(n) : 'Clean'}</small></li>`).join('')}</ol>
+      <pre class="sharetext">${esc(this.dailyText())}</pre>
+      <p class="footnote" id="dailyhint" aria-live="polite">Everyone with this version of Sunline gets the same stops, weather and light today. A new drive starts at midnight.</p>
+      <div class="actions">${cta('dailyCopy', 'Copy result', 'copy')}${this.app.room ? '' : cta('dailyStart', 'Drive again', 'reset', 'secondary')}${cta('courses', 'Lessons', 'school', 'secondary')}</div>`;
+  }
+  card() {
+    const app = this.app;
+    return `${header('Driver card', 'A souvenir of your progress. Save it as a picture to share.')}
+      <canvas class="drivercard" role="img" aria-label="Driver card for ${esc(app.saved.name)}, plate ${esc(app.saved.plate)}"></canvas>
+      <div class="fields"><label>Name<input autocomplete="off" id="cardname" maxlength="14" placeholder="Driver" value="${esc(app.saved.name)}"></label>
+        <label>License plate<input autocomplete="off" autocapitalize="characters" spellcheck="false" id="plate" maxlength="7" placeholder="${PLATE}" value="${esc(app.saved.plate)}"></label></div>
+      <div class="actions">${cta('cardSave', 'Save picture', 'camera')}${cta('courses', 'Back to lessons', 'school', 'secondary')}</div>`;
+  }
   progressView() {
     const pr = this.app.progress,
       d = pr.data;
@@ -249,6 +340,7 @@ export class Menu {
         const got = pr.has(b.id);
         return `<div class="badgecard ${got ? 'got' : ''}" aria-label="${b.name}${got ? ', earned' : ', locked'}"><span class="badge-icon">${icon(got ? b.icon : 'lock', 20)}</span><div><b>${b.name}</b><small>${b.desc}</small></div></div>`;
       }).join('')}</div>
+      <div class="actions">${cta('card', 'View driver card', 'person', 'secondary')}</div>
       <p class="footnote">Progress is saved in this browser only.</p>`;
   }
   map(p) {
@@ -268,14 +360,14 @@ export class Menu {
           ? cta('share', mine ? 'Move flag' : 'Meet here', 'flag', 'secondary')
           : '') + cta('navigate', errand ? 'Route here instead' : 'Start route', 'route')
       : errand
-        ? cta('errandEnd', 'End errands', 'close', 'secondary')
+        ? cta('errandEnd', errand.daily ? 'End daily drive' : 'End errands', 'close', 'secondary')
         : cta('errand', 'Errand run', 'flag', 'secondary') +
           (p.route.length
             ? cta('cancel', 'End route', 'close', 'secondary')
             : cta('close', 'Keep driving', 'arrow', 'secondary'));
     return `<div class="section-title maphead"><div>${header('Solara Bay')}</div>
       <span>${app.split ? 'Driver ' + (this.player + 1) + ' · ' : ''}${p.visited.length} of 7 districts explored</span></div>
-      <p class="lede">${errand ? 'Errand run · stop ' + (errand.at + 1) + ' of ' + errand.stops.length + '. Picking another route ends the run.' : locked ? 'Finish reviewing your drive before starting a route.' : p.course >= 0 ? 'Choosing a new route ends this lesson.' : group && !pin ? 'Pick a destination and select “Meet here” to invite other drivers.' : pin && !enrolled ? 'Join the meeting route or choose your own destination.' : 'Pick a street or landmark to preview directions.'}</p>
+      <p class="lede">${errand ? (errand.daily ? 'Daily drive' : 'Errand run') + ' · stop ' + (errand.at + 1) + ' of ' + errand.stops.length + '. Picking another route ends the run.' : locked ? 'Finish reviewing your drive before starting a route.' : p.course >= 0 ? 'Choosing a new route ends this lesson.' : group && !pin ? 'Pick a destination and select “Meet here” to invite other drivers.' : pin && !enrolled ? 'Join the meeting route or choose your own destination.' : 'Pick a street or landmark to preview directions.'}</p>
       ${
         pin
           ? `<div class="meetbar">${icon('flag', 21)}<div><b>${esc(pin.name)} · ${roads[pin.road].name}</b><small>${enrolled ? 'Following the meeting route' : 'Shared meeting point'}</small></div>
@@ -427,9 +519,10 @@ export class Menu {
       <section class="settings-list">
         ${row('Steering assist', 'Centers your lane and steers through signaled turns.', 'assist', opts.assist)}
         ${row('Speed assist', 'Limits acceleration to the posted speed. Off during the final test.', 'limiter', opts.limiter)}
-        ${a.room || a.state.players.some((p) => p.v > 0 || p.cross) ? '<div class="setting"><span><b>Weather · ' + (p.rain ? 'Rain' : 'Sunny') + '</b><small>' + (a.room ? 'The host selects weather before creating the room.' : 'Stop outside an intersection to change conditions.') + '</small></span></div>' : row('Rain practice', 'Manually switch on low beams and wipers. Allow more stopping distance.', 'rain', opts.rain)}
+        ${a.room || a.daily || a.state.players.some((p) => p.v > 0 || p.cross) ? '<div class="setting"><span><b>Weather · ' + (p.rain ? 'Rain' : 'Sunny') + '</b><small>' + (a.room ? 'The host selects weather before creating the room.' : a.daily ? 'Set by the daily drive. Your next drive uses your own setting.' : 'Stop outside an intersection to change conditions.') + '</small></span></div>' : row('Rain practice', 'Manually switch on low beams and wipers. Allow more stopping distance.', 'rain', opts.rain)}
+        ${a.room ? '' : row('Emergency vehicles', 'An ambulance passes through now and then on free drives.', 'sirens', opts.sirens)}
         ${row('Ghost car', 'Race a see-through replay of your best run in each lesson.', 'ghost', opts.ghost)}
-        <div class="setting"><span><b>Time of day</b><small>Changes the look only, so it works in any room. Street lamps light up at night.</small></span>
+        <div class="setting"><span><b>Time of day</b><small>${a.daily ? 'The daily drive sets this. Your choice returns with your next drive.' : 'Changes the look only, so it works in any room. Street lamps light up at night.'}</small></span>
           <div class="segmented" role="radiogroup" aria-label="Time of day">${[
             ['day', 'Day'],
             ['dusk', 'Golden hour'],
@@ -452,8 +545,10 @@ export class Menu {
       ).join('')}</div>
       <p class="footnote keynote" aria-live="polite">${esc(this.keyNote || 'Arrow keys and Space always work too. Menu keys such as M, G, H and Esc stay fixed.')}</p>
       <div class="actions">${cta('keysReset', 'Reset keys', 'reset', 'secondary')}</div>
-      <div class="section-title"><h3>Car color</h3><span>${a.split ? 'Driver 1' : 'Sunline coupe'}</span></div>
+      <div class="section-title"><h3>Car color and plate</h3><span>${a.split ? 'Driver 1' : 'Sunline coupe'}</span></div>
       <div class="swatches">${PRESETS.map((c, i) => `<button data-do="paint" data-value="${i}" class="${p.color === i ? 'picked' : ''}" style="background:${c}" aria-label="${['Gold', 'Red', 'Teal', 'Blue', 'Pearl', 'Lilac', 'Graphite', 'Rose'][i]} paint">${p.color === i ? icon('tick', 19) : ''}</button>`).join('')}</div>
+      <div class="platefield"><canvas class="platepreview" width="256" height="102" aria-hidden="true"></canvas>
+        <label>License plate<input autocomplete="off" autocapitalize="characters" spellcheck="false" id="plate" maxlength="7" placeholder="${PLATE}" value="${esc(opts.plate)}"></label></div>
       <div class="actions">${cta('close', 'Back to the road', 'play')}${cta('camera', 'Camera · ' + ['Chase', 'Driver', 'High'][a.views[0].camera], 'camera', 'secondary')}${cta('photoOpen', 'Photo mode', 'camera', 'secondary')}</div>`;
   }
   special(cmd, value) {

@@ -35,13 +35,13 @@ async function fixture(t) {
     for (const w of clients) w.terminate();
     await service.stop();
   });
-  const connect = async (code = '', name = 'Driver', color = 1, rain = false) => {
+  const connect = async (code = '', name = 'Driver', color = 1, rain = false, plate = undefined) => {
     const ws = new WebSocket('ws://' + host + '/drive', { origin: 'http://' + host });
     ws.on('error', () => {});
     clients.push(ws);
     await once(ws, 'open');
     const message = awaitMessage(ws, (m) => m.type === 'joined' || m.type === 'error');
-    ws.send(JSON.stringify({ type: 'join', code, name, color, rain }));
+    ws.send(JSON.stringify({ type: 'join', code, name, color, rain, plate }));
     return { ...(await message), ws };
   };
   return { host, rooms: service.rooms, connect };
@@ -120,4 +120,17 @@ test('room weather and optional meeting flags are shared without replacing other
   const alone = await until(guest, (s) => s.players.length === 1);
   assert.equal(alone.state.pin, null);
   assert.equal(alone.state.players[0].destination.road, 1);
+});
+
+test('plates are cleaned by the server, shown to others and can change mid-drive', async (t) => {
+  const { connect } = await fixture(t);
+  const host = await connect('', 'Pier', 1, false, '<i>surf</i>');
+  const guest = await connect(host.code, 'Market');
+  assert.deepEqual(
+    guest.state.players.map((p) => p.plate),
+    ['ISURFI', 'SUNLINE']
+  );
+  assert.equal(guest.state.siren, null);
+  guest.ws.send(JSON.stringify({ type: 'action', action: 'plate', value: 'palm 22 extra' }));
+  await awaitMessage(host.ws, (m) => m.type === 'state' && m.state.players[1]?.plate === 'PALM 22');
 });

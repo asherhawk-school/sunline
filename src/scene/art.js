@@ -1,5 +1,5 @@
 import { Atlas, art, texture, TAU } from './geometry.js';
-import { NS, EW, rng } from '../../shared/world.js';
+import { NS, EW, rng, PLATE } from '../../shared/world.js';
 import * as T from 'three';
 
 export const shops = [
@@ -51,6 +51,19 @@ function rounded(c, x, y, w, h, r, fill, stroke, lw = 1) {
     c.stroke();
   }
 }
+export function drawPlate(c, text) {
+  rounded(c, 1, 1, 254, 100, 8, '#fdf9ec', '#77838d', 4);
+  c.save();
+  c.translate(130, 23);
+  c.transform(1, 0, -0.24, 1, 0, 0);
+  label(c, 'California', 0, 0, 24, '#c73039', 'cursive');
+  c.restore();
+  label(c, text, 128, 67, 59, '#162749', 'Arial', 206);
+  c.fillStyle = '#2758a1';
+  c.fillRect(12, 10, 26, 13);
+  c.fillStyle = '#ef7434';
+  c.fillRect(218, 10, 26, 13);
+}
 export function makeArt() {
   const a = new Atlas();
   const red = '#dc2528',
@@ -97,6 +110,10 @@ export function makeArt() {
     c.fillRect(0, 0, 220, 46);
     label(c, 'SCHOOL BUS', 110, 25, 33, black, 'Arial', 210);
   });
+  a.add('ambulance', 300, 50, (c) => {
+    rounded(c, 0, 0, 300, 50, 0, '#f6f8f8');
+    label(c, 'AMBULANCE', 150, 28, 44, '#d02732', 'Arial', 288);
+  });
   a.add('school', 180, 50, (c) => {
     rounded(c, 1, 1, 178, 48, 5, '#d5fa2a', black, 3);
     label(c, 'SCHOOL', 90, 28, 34, black);
@@ -132,19 +149,7 @@ export function makeArt() {
   });
   a.add('stopRoad', 256, 112, (c) => label(c, 'STOP', 128, 62, 112, '#f5f1e9', 'Arial', 251));
   a.add('schoolRoad', 256, 110, (c) => label(c, 'SCHOOL', 128, 60, 114, '#fffadb', 'Arial', 251));
-  a.add('plate', 256, 102, (c) => {
-    rounded(c, 1, 1, 254, 100, 8, '#fdf9ec', '#77838d', 4);
-    c.save();
-    c.translate(130, 23);
-    c.transform(1, 0, -0.24, 1, 0, 0);
-    label(c, 'California', 0, 0, 24, '#c73039', 'cursive');
-    c.restore();
-    label(c, 'SUNLINE', 128, 67, 59, '#162749', 'Arial', 206);
-    c.fillStyle = '#2758a1';
-    c.fillRect(12, 10, 26, 13);
-    c.fillStyle = '#ef7434';
-    c.fillRect(218, 10, 26, 13);
-  });
+  a.add('plate', 256, 102, (c) => drawPlate(c, PLATE));
   a.add('badge', 256, 40, (c) => label(c, 'S  U  N  L  I  N  E', 128, 20, 37, '#e4ebec', 'Arial', 246));
   for (const name of NS.concat(EW))
     a.add(name, 256, 48, (c) => {

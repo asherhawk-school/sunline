@@ -42,6 +42,12 @@ export const rules = [
     2,
   ],
   [
+    'siren',
+    'Make way for sirens',
+    'When an emergency vehicle uses its siren and red lights, drive to the right edge of the road and stop until it has passed. This applies in both directions here. If you are in an intersection, continue through it first, then pull over. Never follow within 300 feet.',
+    2,
+  ],
+  [
     'shield',
     'Make a full stop',
     'Stop before the wide white line. Without a line, stop before the crosswalk or the intersection. Check left, right and left again. A slow roll does not count.',
@@ -239,6 +245,17 @@ export const questions = [
     1,
     'Use low beams in weather that requires the wipers. Slow down and increase your following distance.',
     0,
+  ],
+  [
+    'You are halfway through an intersection when you hear a siren behind you. What do you do?',
+    [
+      'Stop right away where you are',
+      'Continue through, then pull to the right and stop',
+      'Speed up and stay ahead of it',
+    ],
+    1,
+    'Never stop in the intersection. Clear it, then drive to the right edge as soon as it is safe and stop.',
+    2,
   ],
   [
     'Who must be properly restrained before your drive begins?',

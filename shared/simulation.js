@@ -27,12 +27,25 @@ import {
   wrap,
   dist,
   safeName,
+  safePlate,
+  PLATE,
   district,
   isBusStreet,
   busCenter,
   busDistance,
   BUS_ZONE,
 } from './world.js';
+import {
+  callAmbulance,
+  driveAmbulance,
+  mayCall,
+  approaching,
+  claims,
+  nearJunction,
+  madeWay,
+  PULL_LAT,
+  PULLED_OVER,
+} from './siren.js';
 
 export const STEP = 1 / 60;
 export const MAX_DRIVERS = 8;
@@ -57,6 +70,7 @@ const allActions = new Set([
   'destination',
   'cancel',
   'paint',
+  'plate',
   'name',
   'limiter',
   'assist',
@@ -108,6 +122,7 @@ export function rightOnRed(p) {
     p.light === 'red' &&
     !e.to.noTurnOnRed &&
     p.sig === 1 &&
+    !p.pullOver &&
     !p.turnLate &&
     !!e.to.links[(e.d + 1) % 4] &&
     p.didStop
@@ -153,6 +168,9 @@ function resetApproach(c) {
   c.headway = null;
   c.gap = null;
   c.parkIntent = false;
+  c.pullOver = false;
+  c.sigGrace = false;
+  c.sirenHold = '';
 }
 function moveTo(c, e, s) {
   c.edge = e.id;
@@ -175,6 +193,7 @@ function newCar(id, name, color, bot = false) {
     id,
     name: safeName(name),
     color,
+    plate: PLATE,
     bot,
     belt: bot,
     headlights: true,
@@ -197,6 +216,9 @@ function newCar(id, name, color, bot = false) {
     destination: null,
     cooldowns: {},
     visited: [],
+    siren: null,
+    sirenLegs: [],
+    yields: 0,
     input: blank(),
   };
 }
@@ -216,7 +238,7 @@ function unoccupied(c) {
   return c.retry || c.away || c.completed || c.waiting;
 }
 export class Simulation {
-  constructor({ traffic = 30, seed = 3301, rain = false } = {}) {
+  constructor({ traffic = 30, seed = 3301, rain = false, sirens = true } = {}) {
     this.rain = !!rain;
     this.pin = null;
     this.pinSerial = 0;
@@ -227,6 +249,13 @@ export class Simulation {
     this.cars = [];
     this.walkers = [];
     this.bus = { start: -100, stage: 'off', t: 0 };
+    // Ambulances use their own random sequence, so traffic stays the same
+    // whether or not they visit during free drives.
+    this.sirens = sirens;
+    this.siren = null;
+    this.sirenSerial = 0;
+    this.sirenRand = rng(seed + 977);
+    this.nextSiren = 40 + this.sirenRand() * 40;
     this.populate(traffic);
   }
   populate(count) {
@@ -370,9 +399,13 @@ export class Simulation {
       destination: null,
       message: null,
       visited: [],
+      siren: null,
+      sirenLegs: [],
+      yields: 0,
       startedAt: this.time,
       finishedAt: null,
     });
+    if (this.siren?.target === p.id) this.siren = null;
     moveTo(p, e, s ?? ENTRY + 3);
     p.release = false;
     p.waiting = s === null;
@@ -416,6 +449,9 @@ export class Simulation {
       this.fault(p, 'Approach reset', 'Repeat this leg from a safe position.', 2, true);
       return;
     }
+    // Repeating a leg calls a fresh ambulance if this driver still needs one.
+    if (this.siren?.target === p.id) this.siren = null;
+    p.siren = null;
     const e = edges[p.edge];
     const s = this.freePoint(e, Math.max(ENTRY + 5, e.len - Math.min(100, e.len * 0.67)), p);
     moveTo(p, e, s ?? ENTRY + 3);
@@ -452,6 +488,10 @@ export class Simulation {
     }
     if (action === 'name') {
       p.name = safeName(value);
+      return;
+    }
+    if (action === 'plate') {
+      p.plate = safePlate(value);
       return;
     }
     if (action === 'paint') {
@@ -545,6 +585,10 @@ export class Simulation {
       p.route = trip.route;
       p.parkIntent = false;
       p.destination = trip.destination;
+      // Directions can arrive right before a junction, such as at the end of an
+      // errand stop. The first signal is then not counted as late.
+      const e = edges[p.edge];
+      if (!p.cross && e.len - p.s - TURN_AT - NOSE < SIGNAL + 12) p.sigGrace = true;
       if (action === 'share') {
         this.notify(p, 'Meeting point shared', 'Other drivers can join from their maps.', 'good', 3.5);
         return;
@@ -647,8 +691,15 @@ export class Simulation {
         p.message = null;
         return;
       }
+      // Signaling right for a siren means pulling over, not turning.
+      p.pullOver = !!(p.siren && p.sig === 1);
+      if (p.pullOver) {
+        p.turnLate = false;
+        p.message = null;
+        return;
+      }
       p.parkIntent = !!(p.course >= 0 && isFinal(p) && p.sig === 1);
-      p.turnLate = !!(p.sig && !p.parkIntent && e.len - p.s - TURN_AT - NOSE < SIGNAL);
+      p.turnLate = !!(p.sig && !p.parkIntent && !p.sigGrace && e.len - p.s - TURN_AT - NOSE < SIGNAL);
       if (p.turnLate)
         this.notify(
           p,
@@ -673,6 +724,7 @@ export class Simulation {
     for (const w of this.walkers) {
       const n = nodes[w.node],
         arm = n.links[w.side];
+      const siren = this.siren && nearJunction(this.siren, n);
       if (w.progress < 0) {
         w.wait -= dt;
         if (w.wait <= 0) {
@@ -688,10 +740,11 @@ export class Simulation {
             (light(n, w.side, this.time) === 'red' &&
               light(n, w.side + 1, this.time) === 'green' &&
               light(n, w.side + 1, this.time + 7) === 'green');
-          if (clear && phase) w.progress = 0;
+          if (clear && phase && !siren) w.progress = 0;
         }
       } else {
-        w.progress += dt * w.speed;
+        // People hurry the rest of the way when they hear a siren.
+        w.progress += dt * w.speed * (siren ? 2.3 : 1);
         if (w.progress > 13) {
           w.progress = -1;
           w.wait = 13 + this.rand() * 16;
@@ -756,6 +809,12 @@ export class Simulation {
       if ((phase === 'red' && !rightOnRed(c)) || (phase === 'yellow' && !c.yellowClear)) c.block = phase;
     }
     if (kind === 'stop' && !c.didStop) c.block = 'stop';
+    // Everyone waits while an ambulance takes the junction, whatever the
+    // signal shows. A car too close to stop safely may finish crossing.
+    if (this.siren && claims(this.siren, n, e)) {
+      if (!c.sirenHold) c.sirenHold = c.v > 1 && remain < c.v * 0.9 + (c.v * c.v) / 9 ? 'clear' : 'wait';
+      if (c.sirenHold === 'wait') c.block = c.block || 'siren';
+    } else c.sirenHold = '';
     if (
       remain < 75 &&
       this.walkers.some(
@@ -904,6 +963,20 @@ export class Simulation {
         );
       if (b.bus) goal = Math.min(goal, Math.sqrt(6.2 * Math.max(0, b.bus.d - 1)));
       if (b.gap != null) goal = Math.min(goal, Math.max(0, (b.gap - 2.2) / safeGap(this.rain)));
+      // Traffic makes way too: ease to the right edge, stop, then rejoin.
+      const call = this.siren && approaching(this.siren, b);
+      // Never stop just past a junction, where it would block the exit.
+      const yielding =
+        call &&
+        call.d < (call.from === 'ahead' ? 115 : 80) &&
+        b.s > ENTRY + 13 &&
+        (remain > 16 || b.v < 0.5);
+      if (yielding) {
+        const slow = b.lat > PULLED_OVER + 0.2 ? 0 : 3.1;
+        goal = Math.min(goal, Math.max(slow, b.v - 3 * dt));
+      }
+      const lane = yielding ? PULL_LAT - 0.2 : LANE;
+      if (b.lat !== lane) b.lat += clamp(lane - b.lat, -0.21 * b.v * dt, 0.21 * b.v * dt);
     }
     b.braking = goal < b.v - 0.25 || b.v < 0.1;
     b.v += clamp(goal - b.v, -7 * dt, 2.05 * dt);
@@ -939,6 +1012,7 @@ export class Simulation {
         priority: ['Give way', 'Let the driver with priority clear the intersection first.'],
         oncoming: ['Unsafe left turn', 'Wait for a clear gap in oncoming traffic before turning left.'],
         traffic: ['Junction occupied', 'Wait for the other driver to clear your path.'],
+        siren: ['Emergency vehicle crossing', 'Wait behind the line until the ambulance has cleared.'],
       }[p.block];
       p.s = e.len - ENTRY;
       this.halt(p, reason, message, p.block === 'walk' || p.block === 'red' ? 20 : 12);
@@ -961,7 +1035,7 @@ export class Simulation {
       this.halt(p, reason, message, 7, true);
       return false;
     }
-    if (p.sig && p.v * MPH > TURN_MPH + 0.01) {
+    if (p.sig && !p.pullOver && p.v * MPH > TURN_MPH + 0.01) {
       this.halt(
         p,
         'Turn too fast',
@@ -1002,7 +1076,8 @@ export class Simulation {
     }
     const e = edges[p.edge],
       remain = e.len - p.s - ENTRY;
-    const out = p.cross ? edges[p.cross.out] : e.to.links[(e.d + 4 + p.sig) % 4];
+    // While pulling over for a siren, the right signal does not mean a turn.
+    const out = p.cross ? edges[p.cross.out] : e.to.links[(e.d + 4 + (p.pullOver ? 0 : p.sig)) % 4];
     this.hazards(p, out);
     if (!p.belt || p.gear === 0 || (p.rain && !p.headlights)) return;
     const input = p.input,
@@ -1215,6 +1290,7 @@ export class Simulation {
     const remaining = inParking ? parkingAt(e) - p.s : Infinity;
     let target = LANE;
     if (p.parkIntent && remaining < 30 && p.v < 5.6) target = PARK_LAT;
+    if (p.pullOver) target = PULL_LAT;
     if (p.gear < 0 && p.lat > 3.4) target = PARK_LAT;
     p.steer += (steer - p.steer) * (1 - Math.exp(-dt * 9));
     const autoTurn = p.cross?.turn && p.assist;
@@ -1314,17 +1390,98 @@ export class Simulation {
         true
       );
   }
+  // Send an ambulance to a lesson that asks for one, or now and then to someone
+  // on a free drive. Only one is on a call at a time.
+  emergency(dt) {
+    if (this.siren) {
+      if (driveAmbulance(this.siren, this, dt)) return;
+      this.siren = null;
+      this.nextSiren = this.time + 70 + this.sirenRand() * 70;
+      for (const p of this.players.values()) p.siren = null;
+      return;
+    }
+    const due = this.sirens && this.time >= this.nextSiren;
+    for (const p of this.players.values()) {
+      const want = mayCall(p);
+      if (!want || (want === 'any' && !due)) continue;
+      const from = want === 'any' ? (this.sirenRand() < 0.68 ? 'behind' : 'ahead') : want;
+      this.siren = callAmbulance(p, from, this.sirenRand, ++this.sirenSerial);
+      if (this.siren) return;
+    }
+  }
+  // Tell a driver about an approaching siren and judge how they made way.
+  makeWay(p) {
+    const a = this.siren;
+    const active =
+      a && p.belt && p.gear !== 0 && !p.waiting && !p.away && !p.retry && !p.completed && !a.judged[p.id];
+    const call = active ? approaching(a, p) : null;
+    if (!call) {
+      p.siren = null;
+      if (p.pullOver) this.rejoin(p);
+      return;
+    }
+    // A turn signal that was already on now shows where the car is pulling to.
+    if (!p.siren && p.sig === 1 && !p.cross && !p.parkIntent) p.pullOver = true;
+    // Seconds of warning. Time in a junction is left out, since a driver has to
+    // clear it before pulling over.
+    if (!p.cross) a.seen[p.id] = (a.seen[p.id] || 0) + STEP;
+    p.siren = { d: Math.max(0, call.d), from: call.from };
+    if (call.d > 1.5 || p.cross) return;
+    a.judged[p.id] = true;
+    p.siren = null;
+    // The approach was interrupted, so the next turn signal is not late.
+    p.sigGrace = true;
+    const lesson = p.course >= 0,
+      leg = lesson ? COURSES[p.course].path.length - p.route.length : -1;
+    const warned = a.seen[p.id] || 0;
+    if (madeWay(p)) {
+      p.yields++;
+      if (lesson) p.sirenLegs.push(leg);
+      this.rejoin(p);
+      this.notify(
+        p,
+        'You made way',
+        'Check your mirrors and rejoin when clear. Stay at least 300 ft behind.',
+        'good',
+        4
+      );
+      return;
+    }
+    this.rejoin(p);
+    if (p.v < 0.3) {
+      const detail = 'Stop as close to the right edge as you can, so the middle of the road is clear.';
+      if (lesson && warned > 4.5) this.fault(p, 'Pull farther right', detail, 5, true);
+      else this.notify(p, 'Pull farther right', detail, 'warn', 4);
+    } else if (warned > 4.5)
+      this.fault(
+        p,
+        'Failed to make way',
+        'When you hear a siren, pull to the right edge and stop until it has passed.',
+        15
+      );
+  }
+  // Undo a pull-over. A right turn on the route keeps its signal.
+  rejoin(p) {
+    if (!p.pullOver) return;
+    p.pullOver = false;
+    p.sigGrace = true;
+    if (!(p.route.length > 1 && plannedTurn(p) === 1)) p.sig = 0;
+  }
   step(dt = STEP) {
     this.time += dt;
+    this.emergency(dt);
     this.walk(dt);
     this.schoolBus();
     for (const b of this.bots) this.botStep(b, dt);
-    for (const p of this.players.values()) this.playerStep(p, dt);
+    for (const p of this.players.values()) {
+      this.makeWay(p);
+      this.playerStep(p, dt);
+    }
   }
   snapshot() {
     // Omit inputs, timers and private bookkeeping from network snapshots.
     const players = [...this.players.values()].map((p) => {
-      const { input, cooldowns, followTime, holdTime, stoppedAt, lock, ...rest } = p;
+      const { input, cooldowns, followTime, holdTime, stoppedAt, lock, sirenLegs, sirenHold, ...rest } = p;
       return rest;
     });
     const bots = this.bots.map((b) => [
@@ -1343,6 +1500,14 @@ export class Simulation {
       +w.h.toFixed(3),
       +w.progress.toFixed(2),
     ]);
-    return { time: this.time, players, bots, walkers, bus: this.bus, rain: this.rain, pin: this.pin };
+    const a = this.siren;
+    const siren = a && {
+      id: a.id,
+      x: +a.x.toFixed(3),
+      z: +a.z.toFixed(3),
+      h: +a.h.toFixed(4),
+      v: +a.v.toFixed(2),
+    };
+    return { time: this.time, players, bots, walkers, bus: this.bus, rain: this.rain, pin: this.pin, siren };
   }
 }
